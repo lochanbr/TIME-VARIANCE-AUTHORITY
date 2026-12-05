@@ -154,27 +154,84 @@ export function createFramePlateTexture(
   tintHex: string,
 ): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 64;
+  canvas.width = 768;
+  canvas.height = 96;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    ctx.fillStyle = "#161009";
+    ctx.fillStyle = "rgba(18, 13, 8, 0.94)";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = "#8A5A2B";
+    ctx.strokeStyle = "#A97136";
     ctx.lineWidth = 3;
     ctx.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
 
+    // Accent bar
     ctx.fillStyle = tintHex;
-    ctx.fillRect(10, 14, 6, 36);
+    ctx.fillRect(14, 16, 7, 64);
 
-    ctx.font = '600 24px "Spline Sans Mono", monospace';
-    ctx.fillStyle = "#F2E6CF";
+    // Upper technical line: TVA // BRANCH T-XX
+    ctx.font = '600 20px "Spline Sans Mono", monospace';
+    ctx.fillStyle = "#FFB52E";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${code} // ${title}`, 28, 33);
+    ctx.fillText(`TVA // BRANCH ${code}`, 34, 30);
+
+    // Primary branch identification
+    ctx.font = '700 28px "Wix Madefor Display", "Instrument Sans", sans-serif';
+    ctx.fillStyle = "#F2E6CF";
+    ctx.fillText(title, 34, 66);
+
+    // Right status indicator: TEMPORAL POSSIBILITY DETECTED
+    ctx.fillStyle = "#B7F536";
+    ctx.beginPath();
+    ctx.arc(canvas.width - 28, 30, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = '600 16px "Spline Sans Mono", monospace';
+    ctx.fillStyle = "#F5C45E";
+    ctx.textAlign = "right";
+    ctx.fillText("TEMPORAL POSSIBILITY DETECTED", canvas.width - 44, 31);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createFrameTopTagTexture(
+  code: string,
+  tintHex: string,
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 56;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "rgba(16, 12, 8, 0.90)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#8A5A2B";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
+
+    ctx.fillStyle = tintHex;
+    ctx.beginPath();
+    ctx.arc(24, 28, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = '600 20px "Spline Sans Mono", monospace';
+    ctx.fillStyle = "#F5C45E";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`TVA // BRANCH ${code}`, 42, 29);
+
+    ctx.font = '500 17px "Spline Sans Mono", monospace';
+    ctx.fillStyle = "#C48A3E";
+    ctx.textAlign = "right";
+    ctx.fillText("WINDOW // ACTIVE", canvas.width - 20, 29);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }

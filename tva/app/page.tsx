@@ -1,44 +1,57 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { HomepageHero } from "./components/HomepageHero";
 import { InitialLoader } from "./components/InitialLoader";
 import { loadPersistedTemporalSession } from "./components/TemporalSession";
 import { TvaIntroduction } from "./components/TvaIntroduction";
 
-type ExperienceStage = "loader" | "tva-intro" | "homepage";
+type ExperienceStage = "loader" | "tva-intro" | "homepage" | "redirecting";
 
-export default function Home() {
-  const [stage, setStage] = useState<ExperienceStage>("loader");
-  const [initialIndexOpen, setInitialIndexOpen] = useState<boolean>(false);
-  const [initialIndexBookId, setInitialIndexBookId] = useState<string | null>(
-    null,
+function HomeContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const stageParam = searchParams.get("stage");
+  const openParam = searchParams.get("open");
+  const bookParam = searchParams.get("book");
+
+  const [stage, setStage] = useState<ExperienceStage>(() =>
+    stageParam === "homepage" ? "homepage" : "loader",
   );
 
-  // Restore into running/paused/ending sessions OR smooth return navigation from /unwritten-timeline
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const stageParam = params.get("stage");
-    const openParam = params.get("open");
-    const bookParam = params.get("book");
+    router.prefetch("/unwritten-timeline");
+    router.prefetch("/the-index");
+    router.prefetch("/time-keepers");
+
+    // Legacy compatibility: redirect ?open=index cleanly to /the-index without erasing browser history
+    if (openParam === "index") {
+      const target = bookParam
+        ? `/the-index?book=${encodeURIComponent(bookParam)}`
+        : "/the-index";
+      Promise.resolve().then(() => setStage("redirecting"));
+      router.replace(target);
+      return;
+    }
+
+    let introDone = false;
     let skipFromNav = false;
-    let storedSelectBook: string | null = null;
     try {
+      introDone = window.sessionStorage.getItem("tva_intro_done") === "1";
       skipFromNav =
         window.sessionStorage.getItem("tva_return_to_homepage") === "1";
-      if (skipFromNav) {
-        window.sessionStorage.removeItem("tva_return_to_homepage");
-      }
-      storedSelectBook = window.sessionStorage.getItem("tva:select-book");
-      if (storedSelectBook) {
-        window.sessionStorage.removeItem("tva:select-book");
-      }
     } catch {
       // Ignore storage access restrictions
     }
 
-    const effectiveBookParam = bookParam ?? storedSelectBook;
+    // If user explicitly wants homepage (via query, previous nav, or already completed intro), render Homepage cleanly
+    if (stageParam === "homepage" || skipFromNav || introDone) {
+      Promise.resolve().then(() => setStage("homepage"));
+      return;
+    }
 
+    // Only auto-resume an active Temporal Session when launching cold into "/" (not when returning home)
     const persisted = loadPersistedTemporalSession();
     const hasRestorableSession = Boolean(
       persisted &&
@@ -48,35 +61,24 @@ export default function Home() {
           persisted.phase === "ended_early"),
     );
 
-    if (
-      !hasRestorableSession &&
-      stageParam !== "homepage" &&
-      openParam !== "index" &&
-      !skipFromNav
-    ) {
-      return;
+    if (hasRestorableSession && persisted) {
+      Promise.resolve().then(() => setStage("redirecting"));
+      router.replace(
+        `/temporal-session?book=${encodeURIComponent(persisted.bookId)}`,
+      );
     }
-
-    Promise.resolve().then(() => {
-      setStage("homepage");
-      if (openParam === "index") {
-        setInitialIndexOpen(true);
-        if (effectiveBookParam) {
-          setInitialIndexBookId(effectiveBookParam);
-        }
-        // Clean URL query neatly without triggering reload
-        window.history.replaceState({}, "", "/");
-      } else if (stageParam === "homepage") {
-        window.history.replaceState({}, "", "/");
-      }
-    });
-  }, []);
+  }, [bookParam, openParam, router, stageParam]);
 
   const handleLoaderComplete = useCallback(() => {
     setStage("tva-intro");
   }, []);
 
   const handleProceedToHomepage = useCallback(() => {
+    try {
+      window.sessionStorage.setItem("tva_intro_done", "1");
+    } catch {
+      // Ignore storage restrictions
+    }
     setStage("homepage");
   }, []);
 
@@ -85,16 +87,37 @@ export default function Home() {
       id="app-root"
       className="relative min-h-screen w-full bg-black print:min-h-0 print:h-auto print:w-[80mm] print:bg-white"
     >
+      {stage === "redirecting" && (
+        <main className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-[#08090B] text-[#F2E6CF]">
+          <p className="font-mono text-xs tracking-[0.18em] text-[#FFB52E] uppercase">
+            TVA // SYNCHRONIZING DESTINATION...
+          </p>
+        </main>
+      )}
       {stage === "loader" && <InitialLoader onComplete={handleLoaderComplete} />}
       {stage === "tva-intro" && (
         <TvaIntroduction onProceed={handleProceedToHomepage} />
       )}
-      {stage === "homepage" && (
-        <HomepageHero
-          initialShowIndex={initialIndexOpen}
-          initialSelectedBookId={initialIndexBookId}
-        />
-      )}
+      {stage === "homepage" && <HomepageHero />}
     </div>
+  );
+}
+
+export default function Home() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          id="app-root"
+          className="flex min-h-screen w-full items-center justify-center bg-black text-[#F5C45E]"
+        >
+          <span className="font-mono text-xs tracking-[0.18em] uppercase">
+            THE 25TH HOUR // INITIALIZING...
+          </span>
+        </div>
+      }
+    >
+      <HomeContent />
+    </Suspense>
   );
 }

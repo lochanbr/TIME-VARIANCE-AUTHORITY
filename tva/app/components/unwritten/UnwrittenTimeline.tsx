@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   LOOM_TIMELINES,
   type UnwrittenTimelineItem,
 } from "../../data/timelines";
+import { useSafeNavigation } from "../navigation/useSafeNavigation";
 import {
   LoomScene,
   type HoveredFrameTelemetry,
@@ -17,15 +17,15 @@ import { FoldOverlay } from "./overlays/FoldOverlay";
 import { TimelineDossier } from "./overlays/TimelineDossier";
 
 export default function UnwrittenTimeline() {
-  const router = useRouter();
+  const { navigate, prefetch, isTransitioning } = useSafeNavigation();
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<LoomScene | null>(null);
   const reticleRef = useRef<HTMLDivElement | null>(null);
   const lastHoveredIdRef = useRef<string | null>(null);
-  const foldTimerRef = useRef<number | null>(null);
   const introMaskTimersRef = useRef<number[]>([]);
 
+  const [sceneReady, setSceneReady] = useState(false);
   const [viewState, setViewState] = useState<LoomViewState>("BOOT");
   const [introBeat, setIntroBeat] = useState<
     "pinpoint" | "hairline" | "title" | "complete"
@@ -44,13 +44,11 @@ export default function UnwrittenTimeline() {
     null,
   );
   const [dossierReady, setDossierReady] = useState(false);
-  const [focusOrigin, setFocusOrigin] = useState<{ x: number; y: number }>({
-    x: 34,
-    y: 50,
+  const [foldingToIndex, setFoldingToIndex] = useState(false);
+  const [foldOrigin, setFoldOrigin] = useState<{ x: number; y: number }>({
+    x: 50,
+    y: 88,
   });
-  const [foldingItem, setFoldingItem] = useState<UnwrittenTimelineItem | null>(
-    null,
-  );
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [webglFallback, setWebglFallback] = useState(false);
@@ -65,6 +63,9 @@ export default function UnwrittenTimeline() {
 
   // Mount imperative LoomScene & synchronize media queries + lifecycle callbacks
   useEffect(() => {
+    prefetch("/the-index");
+    prefetch("/?stage=homepage");
+
     const mqMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const mqPointer = window.matchMedia("(pointer: coarse)");
     const isReduced = mqMotion.matches;
@@ -72,6 +73,7 @@ export default function UnwrittenTimeline() {
 
     let returning = false;
     try {
+      window.sessionStorage.setItem("tva_intro_done", "1");
       returning = window.sessionStorage.getItem("tva-ut-seen") === "1";
       window.sessionStorage.setItem("tva-ut-seen", "1");
     } catch {
@@ -87,6 +89,7 @@ export default function UnwrittenTimeline() {
 
     loom.onContextLost(() => {
       setWebglFallback(true);
+      setSceneReady(true);
       setLiveAnnouncement(
         "WebGL context lost. Switched to interactive archive grid.",
       );
@@ -136,18 +139,16 @@ export default function UnwrittenTimeline() {
       setSummonedItem(null);
       setDossierReady(false);
       setFocusedItem(item);
-      setLiveAnnouncement(`Thread ${item.code} ${item.title} threading into focus.`);
+      setLiveAnnouncement(`Branch ${item.code} ${item.title} opening.`);
       loom.select(item.id);
     });
 
-    loom.onFocusReady((item: UnwrittenTimelineItem, centerPct) => {
+    loom.onFocusReady((item: UnwrittenTimelineItem) => {
       setFocusedItem(item);
-      setFocusOrigin(centerPct);
       setDossierReady(true);
       setLiveAnnouncement(
-        `Branch ${item.code} ${item.title} open. ${item.activity}.`,
+        `Branch ${item.code} ${item.title}: ${item.activity}`,
       );
-      router.prefetch("/");
     });
 
     loom.onBackgroundClick(() => {
@@ -158,50 +159,70 @@ export default function UnwrittenTimeline() {
       setLiveAnnouncement("Returned to corridor view.");
     });
 
+    const initialTarget: LoomViewState = isReduced ? "OVERVIEW" : "INTRO";
+    loom.setState(initialTarget, returning);
+
+    let settled = false;
+    const safetyTimer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      console.warn(
+        "[UnwrittenTimeline] WebGL initialization timed out; switching to interactive fallback grid.",
+      );
+      setWebglFallback(true);
+      setSceneReady(true);
+      setIntroBeat("complete");
+      setViewState("OVERVIEW");
+    }, 2400);
+
+    loom.onReady(() => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(safetyTimer);
+      setSceneReady(true);
+      setReducedMotion(isReduced);
+      setIsCoarsePointer(isCoarse);
+      setIsReturningVisit(returning);
+      setViewState(initialTarget);
+
+      if (isReduced) {
+        setIntroBeat("complete");
+        return;
+      }
+
+      const scale = returning ? 0.45 : 1;
+      const tHairline = window.setTimeout(
+        () => setIntroBeat("hairline"),
+        Math.round(80 * scale),
+      );
+      const tTitle = window.setTimeout(
+        () => setIntroBeat("title"),
+        Math.round(450 * scale),
+      );
+      const tComplete = window.setTimeout(() => {
+        setIntroBeat("complete");
+        setViewState((cur) => (cur === "INTRO" ? "OVERVIEW" : cur));
+      }, Math.round(2350 * scale));
+      introMaskTimersRef.current = [tHairline, tTitle, tComplete];
+    });
+
     const ok = loom.init(host);
     if (!ok) {
+      settled = true;
+      window.clearTimeout(safetyTimer);
       Promise.resolve().then(() => {
         setReducedMotion(isReduced);
         setIsCoarsePointer(isCoarse);
         setIsReturningVisit(returning);
         setIntroBeat("complete");
         setWebglFallback(true);
+        setSceneReady(true);
         setViewState("OVERVIEW");
       });
       return () => {
         loom.dispose();
         sceneRef.current = null;
       };
-    }
-
-    const initialTarget: LoomViewState = isReduced ? "OVERVIEW" : "INTRO";
-    loom.setState(initialTarget, returning);
-
-    const tSync = window.setTimeout(() => {
-      setReducedMotion(isReduced);
-      setIsCoarsePointer(isCoarse);
-      setIsReturningVisit(returning);
-      setViewState(initialTarget);
-      if (isReduced) {
-        setIntroBeat("complete");
-      }
-    }, 0);
-
-    if (!isReduced) {
-      const scale = returning ? 0.36 : 1;
-      const tHairline = window.setTimeout(
-        () => setIntroBeat("hairline"),
-        Math.round(150 * scale),
-      );
-      const tTitle = window.setTimeout(
-        () => setIntroBeat("title"),
-        Math.round(2200 * scale),
-      );
-      const tComplete = window.setTimeout(() => {
-        setIntroBeat("complete");
-        setViewState((cur) => (cur === "INTRO" ? "OVERVIEW" : cur));
-      }, Math.round(3850 * scale));
-      introMaskTimersRef.current = [tHairline, tTitle, tComplete];
     }
 
     const onMotionChange = () => {
@@ -216,17 +237,15 @@ export default function UnwrittenTimeline() {
     mqPointer.addEventListener("change", onPointerChange);
 
     return () => {
-      window.clearTimeout(tSync);
+      settled = true;
+      window.clearTimeout(safetyTimer);
       clearIntroTimers();
-      if (foldTimerRef.current !== null) {
-        window.clearTimeout(foldTimerRef.current);
-      }
       mqMotion.removeEventListener("change", onMotionChange);
       mqPointer.removeEventListener("change", onPointerChange);
       loom.dispose();
       sceneRef.current = null;
     };
-  }, [clearIntroTimers, router]);
+  }, [clearIntroTimers, prefetch]);
 
   const handleSkipIntro = useCallback(() => {
     clearIntroTimers();
@@ -246,13 +265,13 @@ export default function UnwrittenTimeline() {
     setFocusedItem(null);
     setSummonedItem(null);
     sceneRef.current?.release();
-    setLiveAnnouncement("Thread released. Returned to corridor exploration.");
+    setLiveAnnouncement("Closed branch info. Returned to corridor.");
   }, [webglFallback]);
 
   // Global keyboard shortcuts: Intro skip (Esc/Space/Enter) & Focus release (Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (foldingItem) return;
+      if (foldingToIndex) return;
       if (viewState === "INTRO") {
         if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
           e.preventDefault();
@@ -270,64 +289,46 @@ export default function UnwrittenTimeline() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [viewState, dossierReady, foldingItem, handleSkipIntro, handleReleaseFocus]);
-
-  const handleEnterExplore = useCallback(() => {
-    setSummonedItem(null);
-    sceneRef.current?.setState("EXPLORE");
-    setViewState("EXPLORE");
-    setLiveAnnouncement(
-      "Corridor navigation active. Scroll to travel, hover to slow time, select to open a thread.",
-    );
-  }, []);
+  }, [
+    viewState,
+    dossierReady,
+    foldingToIndex,
+    handleSkipIntro,
+    handleReleaseFocus,
+  ]);
 
   const handleBackToTva = useCallback(() => {
-    try {
-      window.sessionStorage.setItem("tva_return_to_homepage", "1");
-    } catch {
-      // Ignore storage access errors
-    }
-    router.push("/?stage=homepage");
-  }, [router]);
+    navigate("/?stage=homepage", {
+      delayMs: 280,
+      beforeNavigate: () => {
+        setLiveAnnouncement("Returning to TVA Headquarters.");
+        try {
+          window.sessionStorage.setItem("tva_intro_done", "1");
+          window.sessionStorage.setItem("tva_return_to_homepage", "1");
+        } catch {
+          // Ignore storage access errors
+        }
+      },
+    });
+  }, [navigate]);
 
-  const handleExploreIndexDirect = useCallback(() => {
-    try {
-      window.sessionStorage.setItem("tva_return_to_homepage", "1");
-    } catch {
-      // Ignore storage access errors
-    }
-    router.push("/?stage=homepage&open=index");
-  }, [router]);
-
-  const handleOpenInIndex = useCallback(
-    (item: UnwrittenTimelineItem) => {
-      if (foldingItem) return;
-
-      const center = sceneRef.current?.getFocusedCenterPercent() ?? {
-        x: 50,
-        y: 50,
-      };
-      setFocusOrigin(center);
-      setFoldingItem(item);
-      setViewState("FOLDING");
-      sceneRef.current?.setState("FOLDING");
-      setLiveAnnouncement(`Opening ${item.activity} in The Index.`);
-
-      try {
-        window.sessionStorage.setItem("tva_return_to_homepage", "1");
-        window.sessionStorage.setItem("tva:select-book", item.indexKey);
-      } catch {
-        // Ignore storage access errors
-      }
-
-      const foldDelay = reducedMotion ? 200 : 800;
-      foldTimerRef.current = window.setTimeout(() => {
-        setViewState("NAVIGATING");
-        router.push(`/?stage=homepage&open=index&book=${item.indexKey}`);
-      }, foldDelay);
-    },
-    [foldingItem, reducedMotion, router],
-  );
+  const handleExploreIndexSmooth = useCallback(() => {
+    navigate("/the-index", {
+      delayMs: 460,
+      beforeNavigate: () => {
+        setFoldOrigin({ x: 50, y: 88 });
+        setFoldingToIndex(true);
+        setViewState("FOLDING");
+        sceneRef.current?.setState("FOLDING");
+        setLiveAnnouncement("Opening The Index archive.");
+        try {
+          window.sessionStorage.setItem("tva_intro_done", "1");
+        } catch {
+          // Ignore storage access errors
+        }
+      },
+    });
+  }, [navigate]);
 
   const handleSelectThread = useCallback(
     (item: UnwrittenTimelineItem) => {
@@ -369,21 +370,6 @@ export default function UnwrittenTimeline() {
     [webglFallback, viewState, summonedItem, handleSelectThread],
   );
 
-  const handlePrevThread = useCallback(() => {
-    if (!focusedItem) return;
-    const idx = LOOM_TIMELINES.findIndex((t) => t.id === focusedItem.id);
-    const prev =
-      LOOM_TIMELINES[(idx - 1 + LOOM_TIMELINES.length) % LOOM_TIMELINES.length];
-    handleSelectThread(prev);
-  }, [focusedItem, handleSelectThread]);
-
-  const handleNextThread = useCallback(() => {
-    if (!focusedItem) return;
-    const idx = LOOM_TIMELINES.findIndex((t) => t.id === focusedItem.id);
-    const next = LOOM_TIMELINES[(idx + 1) % LOOM_TIMELINES.length];
-    handleSelectThread(next);
-  }, [focusedItem, handleSelectThread]);
-
   const isIntro = viewState === "INTRO";
   const isExplore = viewState === "EXPLORE";
   const isFocusPhase =
@@ -391,21 +377,19 @@ export default function UnwrittenTimeline() {
     viewState === "FOCUS" ||
     viewState === "RELEASING" ||
     dossierReady;
-  const showHeroText = introBeat === "title" || introBeat === "complete" || !isIntro;
-  const showCta =
-    (introBeat === "complete" || !isIntro) &&
-    viewState !== "FOCUS" &&
-    viewState !== "THREADING" &&
-    viewState !== "FOLDING" &&
-    viewState !== "NAVIGATING";
+  const showHeroText = true;
+  const showCta = !foldingToIndex && viewState !== "FOLDING" && viewState !== "NAVIGATING";
 
   const statusPillText =
     focusedItem && (viewState === "FOCUS" || dossierReady)
-      ? `BRANCH ${focusedItem.code} // OPEN`
-      : "THE UNWRITTEN TIMELINE // 12 BRANCHES LIVE";
+      ? `BRANCH ${focusedItem.code} // VIEWING INFO`
+      : !sceneReady && !webglFallback
+        ? "THE UNWRITTEN TIMELINE // INITIALIZING"
+        : "THE UNWRITTEN TIMELINE // 12 BRANCHES LIVE";
 
   const showDialRail =
-    !foldingItem &&
+    !foldingToIndex &&
+    sceneReady &&
     (webglFallback ||
       viewState === "OVERVIEW" ||
       viewState === "EXPLORE" ||
@@ -432,11 +416,13 @@ export default function UnwrittenTimeline() {
         </ul>
       </nav>
 
-      {/* 3D TEMPORAL LOOM CANVAS MOUNT */}
+      {/* 3D TEMPORAL LOOM CANVAS MOUNT — Stage 3 progressive reveal */}
       {!webglFallback && (
         <div
           ref={canvasHostRef}
-          className="absolute inset-0 z-0 h-full w-full"
+          className={`absolute inset-0 z-0 h-full w-full transition-opacity duration-600 ease-out ${
+            sceneReady ? "opacity-100" : "opacity-0"
+          }`}
           aria-hidden="true"
         />
       )}
@@ -450,10 +436,23 @@ export default function UnwrittenTimeline() {
         />
       )}
 
-      {/* ====================================================================
-          PHASE 5 INTRO PINPOINT & 22vw AMBER HAIRLINE (0.15s - 0.55s)
-         ==================================================================== */}
-      {isIntro && !reducedMotion && introBeat !== "complete" && (
+      {/* STAGE 1 NON-BLOCKING ENVIRONMENT LOADER (Heading & Controls remain visible) */}
+      {!sceneReady && !webglFallback && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center"
+        >
+          <div className="inline-flex items-center gap-2.5 rounded-full border border-[#C48A3E]/45 bg-[#0E0C09]/90 px-5 py-2.5 backdrop-blur-md">
+            <span className="h-2 w-2 animate-ping rounded-full bg-[#B7F536]" />
+            <span className="font-mono text-xs tracking-[0.16em] text-[#F5C45E] uppercase">
+              LOADING TEMPORAL ENVIRONMENT...
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* INTRO PINPOINT & 22vw AMBER HAIRLINE */}
+      {sceneReady && isIntro && !reducedMotion && introBeat !== "complete" && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center"
@@ -480,9 +479,7 @@ export default function UnwrittenTimeline() {
         </div>
       )}
 
-      {/* ====================================================================
-          LIVE HOVER RETICLE & READOUT CARD (Updated via refs — zero frame renders)
-         ==================================================================== */}
+      {/* LIVE HOVER RETICLE & READOUT CARD (Updated via refs — zero frame renders) */}
       {!webglFallback && (
         <div
           ref={reticleRef}
@@ -503,16 +500,14 @@ export default function UnwrittenTimeline() {
                 {hoveredMeta.activity}
               </div>
               <div className="mt-1 font-mono text-[11px] font-semibold tracking-[0.12em] text-[#F5C45E] uppercase">
-                OPEN THREAD ↵
+                VIEW INFO ↵
               </div>
             </div>
           )}
         </div>
       )}
 
-      {/* ====================================================================
-          RIGHT-EDGE / BOTTOM-MOBILE 12-TICK DIAL RAIL
-         ==================================================================== */}
+      {/* RIGHT-EDGE / BOTTOM-MOBILE 12-TICK DIAL RAIL */}
       <DialRail
         items={LOOM_TIMELINES}
         visible={showDialRail}
@@ -523,100 +518,89 @@ export default function UnwrittenTimeline() {
         onSummon={handleDialSummon}
       />
 
-      {/* ====================================================================
-          THREAD DOSSIER PANEL (FOCUS STATE)
-         ==================================================================== */}
+      {/* CONCISE CONCEPT INFORMATION PANEL (When user selects any of the 12 images) */}
       {focusedItem && (
         <TimelineDossier
           item={focusedItem}
-          visible={dossierReady && !foldingItem}
+          visible={dossierReady && !foldingToIndex}
           reducedMotion={reducedMotion}
-          onOpenIndex={handleOpenInIndex}
-          onPrev={handlePrevThread}
-          onNext={handleNextThread}
           onRelease={handleReleaseFocus}
         />
       )}
 
-      {/* ====================================================================
-          HUD CHROME (Back Button, State-Aware Status Pill & Staggered Mask Rise)
-         ==================================================================== */}
-      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between px-4 py-4 sm:px-8 sm:py-6">
-        {/* TOP ROW: ← BACK TO TVA + STATUS PILL */}
-        <header
-          className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 transition-opacity duration-300"
-          style={{
-            opacity: viewState === "BOOT" ? 0 : 1,
-          }}
-        >
-          <button
-            type="button"
-            onClick={handleBackToTva}
-            className="group inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[5px] border border-[#C48A3E]/50 bg-[#0E0C09]/85 px-4 py-2 font-mono text-[11px] font-semibold tracking-[0.14em] text-[#F5C45E] uppercase backdrop-blur-md transition-colors hover:border-[#B7F536] hover:text-[#B7F536] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
+      {/* HUD CHROME (Top Header + Top-Centre Heading + Middle-Bottom EXPLORE THE INDEX CTA) */}
+      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between px-4 py-3.5 sm:px-8 sm:py-5">
+        {/* DEDICATED UPPER REGION: TOP NAVIGATION BAR + TOP-CENTRE HEADING GROUP */}
+        <div className="flex w-full flex-col items-center">
+          <header
+            className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-3"
           >
-            <span
-              aria-hidden="true"
-              className="inline-block transition-transform duration-200 group-hover:-translate-x-0.5"
+            <button
+              type="button"
+              disabled={isTransitioning}
+              onClick={handleBackToTva}
+              className="group inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[5px] border border-[#C48A3E]/50 bg-[#0E0C09]/85 px-4 py-2 font-mono text-[11px] font-semibold tracking-[0.14em] text-[#F5C45E] uppercase backdrop-blur-md transition-colors hover:border-[#B7F536] hover:text-[#B7F536] disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
             >
-              ←
-            </span>
-            <span>BACK TO TVA</span>
-          </button>
+              <span
+                aria-hidden="true"
+                className="inline-block transition-transform duration-200 group-hover:-translate-x-0.5"
+              >
+                ←
+              </span>
+              <span>BACK TO TVA</span>
+            </button>
 
-          <div className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#C48A3E]/35 bg-[#0E0C09]/82 px-3.5 py-1.5 backdrop-blur-md">
-            <span
-              className="h-1.5 w-1.5 rounded-full bg-[#B7F536] shadow-[0_0_8px_#B7F536]"
-              aria-hidden="true"
-            />
-            <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#F5C45E] uppercase">
-              {statusPillText}
-            </span>
-          </div>
-        </header>
+            <div className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#C48A3E]/35 bg-[#0E0C09]/82 px-3.5 py-1.5 backdrop-blur-md">
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-[#B7F536] shadow-[0_0_8px_#B7F536]"
+                aria-hidden="true"
+              />
+              <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#F5C45E] uppercase">
+                {statusPillText}
+              </span>
+            </div>
+          </header>
 
-        {/* UPPER-CENTER TITLE & SUBTITLE (Staggered masked rise; suppressed during FOCUS) */}
-        <div
-          className={`mx-auto max-w-3xl text-center transition-all duration-700 ${
-            isFocusPhase
-              ? "pointer-events-none -translate-y-6 opacity-0"
-              : isExplore
-                ? "-translate-y-4 scale-75 opacity-85"
-                : "translate-y-0 scale-100 opacity-100"
-          }`}
-          style={{ marginTop: "0.5vh" }}
-        >
-          <div className="overflow-hidden">
-            <p
-              className="font-mono text-[11px] font-semibold tracking-[0.18em] text-[#FFB52E] uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:text-xs"
-              style={{
-                transform: showHeroText ? "translateY(0%)" : "translateY(115%)",
-                opacity: showHeroText ? 1 : 0,
-                transition: reducedMotion
-                  ? "none"
-                  : `transform ${isReturningVisit ? 500 : 1000}ms cubic-bezier(0.2, 0.7, 0.2, 1) 0ms, opacity 600ms ease 0ms`,
-              }}
-            >
-              TVA // POSSIBILITY VISUALIZATION DEPARTMENT
-            </p>
-          </div>
-          <div className="overflow-hidden">
-            <h1
-              className="mt-1.5 font-display text-[clamp(1.85rem,4.4vw,4.1rem)] leading-tight font-bold tracking-[0.02em] text-[#F2E6CF] uppercase drop-shadow-[0_4px_24px_rgba(0,0,0,0.95)]"
-              style={{
-                transform: showHeroText ? "translateY(0%)" : "translateY(115%)",
-                opacity: showHeroText ? 1 : 0,
-                transition: reducedMotion
-                  ? "none"
-                  : `transform ${isReturningVisit ? 500 : 1000}ms cubic-bezier(0.2, 0.7, 0.2, 1) 70ms, opacity 600ms ease 70ms`,
-              }}
-            >
-              THE UNWRITTEN TIMELINE
-            </h1>
-          </div>
-          {!isExplore && (
+          <div
+            className={`mx-auto mt-2 max-w-3xl px-2 text-center transition-all duration-700 sm:mt-3 ${
+              isFocusPhase
+                ? "pointer-events-none -translate-y-6 opacity-0"
+                : isExplore
+                  ? "-translate-y-1 scale-90 opacity-90"
+                  : "translate-y-0 scale-100 opacity-100"
+            }`}
+          >
+            <div className="overflow-hidden">
+              <p
+                className="font-mono text-[11px] font-semibold tracking-[0.18em] text-[#FFB52E] uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]"
+                style={{
+                  transform: showHeroText ? "translateY(0%)" : "translateY(115%)",
+                  opacity: showHeroText ? 1 : 0,
+                  transition: reducedMotion
+                    ? "none"
+                    : `transform ${isReturningVisit ? 450 : 850}ms cubic-bezier(0.2, 0.7, 0.2, 1) 0ms, opacity 500ms ease 0ms`,
+                }}
+              >
+                TVA // POSSIBILITY VISUALIZATION DEPARTMENT
+              </p>
+            </div>
+            <div className="overflow-hidden">
+              <h1
+                className="mt-1 font-display text-[clamp(1.45rem,3.4vw,3.15rem)] leading-[1.08] font-bold tracking-[0.025em] text-[#F2E6CF] uppercase drop-shadow-[0_4px_24px_rgba(0,0,0,0.95)]"
+                style={{
+                  transform: showHeroText ? "translateY(0%)" : "translateY(115%)",
+                  opacity: showHeroText ? 1 : 0,
+                  transition: reducedMotion
+                    ? "none"
+                    : `transform ${isReturningVisit ? 450 : 850}ms cubic-bezier(0.2, 0.7, 0.2, 1) 70ms, opacity 500ms ease 70ms`,
+                }}
+              >
+                THE UNWRITTEN TIMELINE
+              </h1>
+            </div>
             <div className="overflow-hidden [@media(max-height:500px)]:hidden">
               <p
-                className="mt-2 hidden text-sm text-[#F2E6CF]/85 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)] sm:block"
+                className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#F2E6CF]/85 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)] sm:text-sm"
                 style={{
                   transform: showHeroText
                     ? "translateY(0%)"
@@ -624,19 +608,19 @@ export default function UnwrittenTimeline() {
                   opacity: showHeroText ? 1 : 0,
                   transition: reducedMotion
                     ? "none"
-                    : `transform ${isReturningVisit ? 500 : 1000}ms cubic-bezier(0.2, 0.7, 0.2, 1) 140ms, opacity 600ms ease 140ms`,
+                    : `transform ${isReturningVisit ? 450 : 850}ms cubic-bezier(0.2, 0.7, 0.2, 1) 140ms, opacity 500ms ease 140ms`,
                 }}
               >
                 Every moment holds a possibility. Every possibility creates a
                 different timeline.
               </p>
             </div>
-          )}
+          </div>
         </div>
 
-        {/* BOTTOM STAGE AREA */}
-        <footer className="relative flex flex-col items-center justify-end gap-3 pb-10 sm:pb-2">
-          {/* Touch / Summoned Action Pill (when a tick was tapped or summoned in Explore) */}
+        {/* BOTTOM STAGE AREA: BALANCED 3-COLUMN GRID SO CTA SITS DEAD CENTER AT MIDDLE BOTTOM */}
+        <footer className="relative flex flex-col items-center justify-end gap-3 pb-11 sm:pb-2">
+          {/* Summoned branch pill for coarse/touch pointers before opening full card */}
           {summonedItem &&
             !isFocusPhase &&
             (isCoarsePointer || isExplore) && (
@@ -654,18 +638,18 @@ export default function UnwrittenTimeline() {
                   onClick={() => handleSelectThread(summonedItem)}
                   className="min-h-[44px] cursor-pointer rounded bg-[#B7F536] px-3.5 py-2 font-mono text-[11px] font-bold tracking-[0.12em] text-[#131F00] uppercase hover:bg-[#C6FA58]"
                 >
-                  OPEN THREAD →
+                  VIEW INFO →
                 </button>
               </div>
             )}
 
-          <div
-            className={`flex w-full items-end justify-between gap-4 transition-opacity duration-500 ${
-              isFocusPhase ? "pointer-events-none opacity-0" : "opacity-100"
-            }`}
-          >
-            {/* Bottom-left relocated secondary statement */}
-            <aside className="hidden max-w-[320px] text-left lg:block [@media(max-height:500px)]:hidden">
+          <div className="grid w-full grid-cols-1 items-end gap-4 lg:grid-cols-3">
+            {/* Bottom-left secondary statement */}
+            <aside
+              className={`hidden max-w-[320px] justify-self-start text-left transition-opacity duration-500 lg:block [@media(max-height:500px)]:hidden ${
+                isFocusPhase ? "opacity-0" : "opacity-100"
+              }`}
+            >
               <div className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#F5C45E] uppercase">
                 YOUR TIME. YOUR POSSIBILITIES.
               </div>
@@ -675,51 +659,42 @@ export default function UnwrittenTimeline() {
               </p>
             </aside>
 
-            {/* Primary CTA in OVERVIEW / Navigation Prompt in EXPLORE */}
+            {/* Primary CTA centered at Middle Bottom: EXPLORE THE INDEX → */}
             <div
-              className="mx-auto flex flex-col items-center gap-2 text-center transition-opacity duration-500"
+              className={`flex flex-col items-center justify-self-center gap-2 text-center transition-opacity duration-500 ${
+                isFocusPhase
+                  ? "pointer-events-none opacity-0 lg:pointer-events-auto lg:opacity-100"
+                  : ""
+              }`}
               style={{
-                opacity: showCta ? 1 : 0,
+                opacity: showCta ? undefined : 0,
               }}
             >
-              {!isExplore ? (
-                <button
-                  type="button"
-                  onClick={handleEnterExplore}
-                  disabled={!showCta}
-                  className="pointer-events-auto group inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-[#D9FF84]/75 bg-[#B7F536] px-6 py-3 font-mono text-xs font-bold tracking-[0.14em] text-[#131F00] uppercase shadow-[0_0_24px_rgba(183,245,54,0.34)] transition-all duration-300 hover:scale-[1.03] hover:bg-[#C6FA58] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
+              <button
+                type="button"
+                onClick={handleExploreIndexSmooth}
+                disabled={!showCta || isTransitioning}
+                className="pointer-events-auto group inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-[#D9FF84]/75 bg-[#B7F536] px-7 py-3.5 font-mono text-xs font-bold tracking-[0.14em] text-[#131F00] uppercase shadow-[0_0_26px_rgba(183,245,54,0.34)] transition-all duration-300 hover:scale-[1.03] hover:bg-[#C6FA58] hover:shadow-[0_0_36px_rgba(183,245,54,0.52)] active:scale-[0.98] disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
+              >
+                <span>EXPLORE THE INDEX</span>
+                <span
+                  aria-hidden="true"
+                  className="inline-block transition-transform duration-200 group-hover:translate-x-1"
                 >
-                  <span>EXPLORE YOUR POSSIBILITIES</span>
-                  <span
-                    aria-hidden="true"
-                    className="inline-block transition-transform duration-200 group-hover:translate-x-1"
-                  >
-                    →
-                  </span>
-                </button>
-              ) : (
-                <div className="flex flex-col items-center gap-2">
-                  <p className="rounded border border-[#8A5A2B]/40 bg-[#050403]/80 px-3.5 py-1.5 font-mono text-[11px] tracking-[0.14em] text-[#F5C45E] uppercase backdrop-blur-md [@media(max-height:500px)]:hidden">
-                    SCROLL TO TRAVEL · HOVER TO SLOW TIME · SELECT TO OPEN A
-                    THREAD
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleExploreIndexDirect}
-                    className="pointer-events-auto min-h-[44px] cursor-pointer px-2 font-mono text-[11px] font-semibold tracking-[0.14em] text-[#B7F536] uppercase underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
-                  >
-                    PROCEED TO THE INDEX →
-                  </button>
-                </div>
+                  →
+                </span>
+              </button>
+
+              {!isFocusPhase && (
+                <span className="font-mono text-[11px] tracking-[0.14em] text-[#C48A3E] uppercase [@media(max-height:500px)]:hidden">
+                  SCROLL OR CLICK ANY PANEL TO VIEW CONCEPT · ENTER THE INDEX
+                </span>
               )}
-              <span className="font-mono text-[11px] tracking-[0.14em] text-[#C48A3E] uppercase [@media(max-height:500px)]:hidden">
-                SCROLL OR DRAG CORRIDOR TO TRAVERSE
-              </span>
             </div>
 
             {/* Bottom-right Skip Intro (visible during INTRO sequence) */}
-            <div className="min-w-[120px] text-right">
-              {isIntro && !reducedMotion && (
+            <div className="hidden min-w-[120px] justify-self-end text-right lg:block">
+              {sceneReady && isIntro && !reducedMotion && (
                 <button
                   type="button"
                   onClick={handleSkipIntro}
@@ -733,15 +708,13 @@ export default function UnwrittenTimeline() {
         </footer>
       </div>
 
-      {/* ====================================================================
-          FOLD TRANSITION IRIS INTO THE INDEX
-         ==================================================================== */}
-      {foldingItem && (
+      {/* SMOOTH IRIS TRANSITION INTO THE INDEX MENU SECTION */}
+      {foldingToIndex && (
         <FoldOverlay
-          key={foldingItem.id}
-          item={foldingItem}
-          originXPercent={focusOrigin.x}
-          originYPercent={focusOrigin.y}
+          active={foldingToIndex}
+          item={focusedItem}
+          originXPercent={foldOrigin.x}
+          originYPercent={foldOrigin.y}
           reducedMotion={reducedMotion}
         />
       )}

@@ -5,14 +5,16 @@ import { useEffect, useState } from "react";
 import type { UnwrittenTimelineItem } from "../../../data/timelines";
 
 interface FoldOverlayProps {
-  item: UnwrittenTimelineItem | null;
+  active: boolean;
+  item?: UnwrittenTimelineItem | null;
   originXPercent: number;
   originYPercent: number;
   reducedMotion: boolean;
 }
 
 export function FoldOverlay({
-  item,
+  active,
+  item = null,
   originXPercent,
   originYPercent,
   reducedMotion,
@@ -20,14 +22,14 @@ export function FoldOverlay({
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    if (!item) return;
+    if (!active) return;
     const raf = requestAnimationFrame(() => setExpanded(true));
     return () => {
       cancelAnimationFrame(raf);
     };
-  }, [item]);
+  }, [active]);
 
-  if (!item) return null;
+  if (!active) return null;
 
   if (reducedMotion) {
     return (
@@ -41,33 +43,44 @@ export function FoldOverlay({
   }
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden" aria-hidden="true">
-      {/* Expanding circular iris window revealing the frame artwork then solidifying to #090A08 */}
+    <div
+      className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
+      aria-hidden="true"
+    >
+      {/* Expanding circular iris portal closing cleanly into THE INDEX #090A08 backdrop */}
       <div
         className="absolute inset-0 bg-[#090A08]"
         style={{
           clipPath: expanded
-            ? `circle(150% at ${originXPercent}% ${originYPercent}%)`
+            ? `circle(155% at ${originXPercent}% ${originYPercent}%)`
             : `circle(0% at ${originXPercent}% ${originYPercent}%)`,
-          transition: "clip-path 800ms cubic-bezier(0.7, 0, 0.2, 1)",
+          transition: "clip-path 560ms cubic-bezier(0.22, 1, 0.36, 1)",
         }}
       >
-        <Image
-          src={item.art}
-          alt=""
-          fill
-          unoptimized
-          sizes="100vw"
-          className={`object-cover object-center transition-opacity duration-500 ${
-            expanded ? "opacity-0" : "opacity-85"
-          }`}
-          style={{ transitionDelay: "280ms" }}
-        />
+        {item ? (
+          <Image
+            src={item.art}
+            alt=""
+            fill
+            unoptimized
+            sizes="100vw"
+            className={`object-cover object-center transition-opacity duration-400 ${
+              expanded ? "opacity-0" : "opacity-75"
+            }`}
+            style={{ transitionDelay: "180ms" }}
+          />
+        ) : (
+          <div
+            className={`absolute inset-0 bg-[radial-gradient(circle_at_50%_60%,rgba(255,181,46,0.16),transparent_65%)] transition-opacity duration-350 ${
+              expanded ? "opacity-0" : "opacity-100"
+            }`}
+          />
+        )}
       </div>
 
-      {/* 2px electric-lime iris ring edge */}
+      {/* Subtle electric-lime & amber iris ring edge */}
       <div
-        className="absolute rounded-full border-2 border-[#B7F536]"
+        className="absolute rounded-full border-2 border-[#B7F536] shadow-[0_0_24px_rgba(255,181,46,0.5)]"
         style={{
           left: `${originXPercent}%`,
           top: `${originYPercent}%`,
@@ -75,8 +88,8 @@ export function FoldOverlay({
           height: expanded ? "300vmax" : "0px",
           transform: "translate(-50%, -50%)",
           transition:
-            "width 800ms cubic-bezier(0.7, 0, 0.2, 1), height 800ms cubic-bezier(0.7, 0, 0.2, 1), opacity 300ms ease",
-          opacity: expanded ? 0.35 : 0.95,
+            "width 560ms cubic-bezier(0.22, 1, 0.36, 1), height 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease",
+          opacity: expanded ? 0.25 : 0.95,
         }}
       />
     </div>

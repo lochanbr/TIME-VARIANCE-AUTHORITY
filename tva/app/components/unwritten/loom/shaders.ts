@@ -102,15 +102,33 @@ export const SHAFT_FRAGMENT = /* glsl */ `
   }
 
   void main() {
-    // vUv.y: 0 near camera, 1 at Loom core
-    float u = 1.0 - vUv.y;
-    float baseAlpha = pow(max(1.0 - u, 0.0), 2.0) * 0.10 * uIntensity;
-    float n = uEnableNoise > 0.5
-      ? 0.72 + 0.38 * noise(vec2(vUv.x * 6.0 + uTime * 0.08, vUv.y * 3.5 - uTime * 0.14))
+    // Centered radial coordinates (0 at Loom center, 1 at quad boundary)
+    vec2 p = (vUv - 0.5) * 2.0;
+    float r = length(p);
+
+    // Smooth exponential light falloff reaching strictly 0 before edges
+    float edgeMask = 1.0 - smoothstep(0.62, 0.96, r);
+    float coreFalloff = exp(-r * r * 5.2);
+    float outerHaze = exp(-r * r * 1.85) * 0.42;
+
+    // Subtle azimuthal volumetric rays originating strictly from the center
+    float angle = atan(p.y, p.x);
+    float raysPrimary = 0.5 + 0.5 * cos(angle * 7.0 + uTime * 0.10);
+    float raysSecondary = 0.5 + 0.5 * cos(angle * 13.0 - uTime * 0.07);
+    float rayMod = mix(0.84, 1.18, raysPrimary * 0.6 + raysSecondary * 0.4);
+    float rayEnvelope = smoothstep(0.06, 0.25, r) * (1.0 - smoothstep(0.45, 0.90, r));
+
+    float hazeNoise = uEnableNoise > 0.5
+      ? 0.86 + 0.22 * noise(vec2(angle * 2.5 + uTime * 0.04, r * 4.5 - uTime * 0.08))
       : 1.0;
 
-    vec3 col = mix(vec3(0.96, 0.77, 0.37), vec3(1.0, 0.90, 0.65), 1.0 - u);
-    gl_FragColor = vec4(col, clamp(baseAlpha * n, 0.0, 0.14));
+    float radialEnergy = (coreFalloff * 0.34 + outerHaze * 0.22 * (0.85 + 0.3 * rayEnvelope * rayMod)) * edgeMask * hazeNoise * uIntensity;
+
+    vec3 innerCol = vec3(1.0, 0.92, 0.68);
+    vec3 outerCol = vec3(0.88, 0.56, 0.18);
+    vec3 col = mix(innerCol, outerCol, smoothstep(0.08, 0.68, r));
+
+    gl_FragColor = vec4(col, clamp(radialEnergy, 0.0, 0.38));
   }
 `;
 
@@ -225,27 +243,37 @@ export const WINDOW_FRAGMENT = /* glsl */ `
     vec2 uv = (vUv - 0.5) / 1.10 + 0.5 - par;
     uv = clamp(uv, 0.005, 0.995);
 
-    // Unloaded state: warm dark plate with soft tint aura, then 0.6 s fade on load
-    vec3 placeholder = mix(vec3(0.03, 0.025, 0.02), uTint * 0.22, 1.0 - smoothstep(0.0, 0.75, distance(vUv, vec2(0.5))));
+    // Unloaded state: luminous warm TVA telemetry gradient with pulse indicator, then 0.6 s fade on load
+    vec3 placeholder = mix(vec3(0.055, 0.042, 0.028), uTint * 0.34, 1.0 - smoothstep(0.0, 0.8, distance(vUv, vec2(0.5))));
     vec3 texCol = texture2D(uMap, uv).rgb;
     vec3 col = mix(placeholder, texCol, uLoaded);
 
-    // Shared archival grade
-    col = mix(col, col * vec3(1.08, 0.98, 0.86), 0.18);
-    col = col * 0.94 + 0.03;
+    // Balanced warm archival grade preserving photographic highlights and detail
+    col = mix(col, col * vec3(1.06, 0.99, 0.89), 0.14);
+    col = col * 1.10 + 0.025;
 
-    // Vignette & 6% recessed edge shadow
-    col *= 1.0 - smoothstep(0.45, 0.95, distance(vUv, vec2(0.5))) * 0.55;
+    // Gentle vignette & recessed edge inner shadow without darkening subjects
+    col *= 1.0 - smoothstep(0.55, 1.02, distance(vUv, vec2(0.5))) * 0.32;
     float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-    col *= smoothstep(0.0, 0.06, edgeDist) * 0.65 + 0.35;
+    col *= smoothstep(0.0, 0.045, edgeDist) * 0.24 + 0.76;
 
-    // Soft glass streak shifting with view angle (<= 6%)
+    // Fine TVA holographic scan lines & traveling scan sweep
+    float scanLine = sin(vUv.y * 220.0 + uTime * 2.0) * 0.015;
+    float sweepPos = fract(uTime * 0.18);
+    float sweepBand = exp(-pow((vUv.y - sweepPos) * 14.0, 2.0)) * 0.045;
+    col += col * scanLine + mix(vec3(1.0, 0.85, 0.45), uTint, 0.4) * sweepBand;
+
+    // Animated timeline indicator notch along lower holographic glass
+    float indicatorBar = step(vUv.y, 0.018) * smoothstep(0.0, 0.35, vUv.x) * (1.0 - smoothstep(0.35, 0.95, vUv.x));
+    col += vec3(1.0, 0.78, 0.32) * indicatorBar * (0.28 + 0.35 * sin(uTime * 2.8) * 0.5 + 0.18);
+
+    // Soft glass reflection streak shifting cleanly with viewing angle (<= 6%)
     float streakCoord = (vUv.x * 0.7 + vUv.y * 0.55) + v.x * 0.25;
     float streak = smoothstep(0.42, 0.50, streakCoord) * (1.0 - smoothstep(0.50, 0.58, streakCoord));
     col += mix(vec3(1.0, 0.96, 0.88), uTint, 0.45) * streak * 0.06;
 
     // Hover lift & neighbor dimming & pulse glints
-    col *= (1.0 + 0.25 * uHover + 0.12 * uPulse) * mix(1.0, 0.55, uDim);
+    col *= (1.0 + 0.30 * uHover + 0.14 * uPulse) * mix(1.0, 0.58, uDim);
 
     // Prune dissolve with --ember (#FF7A1A) burning boundary
     float n = noise2(vUv * 11.0 + vec2(uTime * 0.1, 0.0));

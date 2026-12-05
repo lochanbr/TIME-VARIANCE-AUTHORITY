@@ -16,7 +16,7 @@ export function FallbackGrid({
 }: FallbackGridProps) {
   return (
     <div
-      className="relative z-10 h-full w-full overflow-y-auto px-4 pt-36 pb-36 sm:px-8 sm:pt-44"
+      className="relative z-10 h-full w-full overflow-y-auto px-4 pt-44 pb-36 sm:px-8 sm:pt-52"
       role="region"
       aria-label="Twelve Unwritten Timeline Branches"
     >

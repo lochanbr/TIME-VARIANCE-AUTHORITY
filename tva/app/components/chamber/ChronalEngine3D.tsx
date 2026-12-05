@@ -1,6 +1,5 @@
 "use client";
 
-import { Html } from "@react-three/drei";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import {
   useEffect,
@@ -42,6 +41,55 @@ function createGlowSpriteTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCalloutBadgeTexture(
+  label: string,
+  highlighted: boolean,
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, w, h);
+
+  const padX = 28;
+  const padY = 26;
+  const boxW = w - padX * 2;
+  const boxH = h - padY * 2;
+  const radius = 12;
+
+  ctx.save();
+  if (highlighted) {
+    ctx.shadowColor = "rgba(183, 245, 54, 0.45)";
+    ctx.shadowBlur = 18;
+  }
+  ctx.fillStyle = highlighted ? "rgba(9, 10, 8, 0.92)" : "rgba(9, 10, 8, 0.68)";
+  ctx.beginPath();
+  ctx.roundRect(padX, padY, boxW, boxH, radius);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.strokeStyle = highlighted
+    ? "rgba(183, 245, 54, 0.85)"
+    : "rgba(183, 245, 54, 0.38)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(padX, padY, boxW, boxH, radius);
+  ctx.stroke();
+
+  ctx.fillStyle = highlighted ? "#B7F536" : "rgba(183, 245, 54, 0.88)";
+  ctx.font = '600 22px "Spline Sans Mono", ui-monospace, monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, w / 2, h / 2 + 1);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -255,9 +303,13 @@ export function ChronalEngine3D({
     });
 
     const strutAngles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3];
+    const calloutIdleTex = createCalloutBadgeTexture("+60 MINUTES", false);
+    const calloutHoverTex = createCalloutBadgeTexture("THE EXTRA HOUR", true);
 
     return {
       spriteTex,
+      calloutIdleTex,
+      calloutHoverTex,
       hourglassGlassGeom,
       hourglassGeom,
       hourglassMat,
@@ -310,6 +362,8 @@ export function ChronalEngine3D({
 
     return () => {
       assets.spriteTex.dispose();
+      assets.calloutIdleTex.dispose();
+      assets.calloutHoverTex.dispose();
       assets.hourglassGlassGeom.dispose();
       assets.hourglassGeom.dispose();
       assets.hourglassMat.dispose();
@@ -954,25 +1008,23 @@ export function ChronalEngine3D({
         )}
 
         {/* SUBTLE ANCHORED +60 MINUTES / THE EXTRA HOUR CALLOUT */}
-        {active &&
-          (archiveState === "ARCHIVE_IDLE" ||
-            archiveState === "BOOK_MOVING_TO_CENTER") && (
-            <Html
-              position={[1.88, 1.65, 0.1]}
-              center
-              style={{ pointerEvents: "none" }}
-            >
-              <div
-                className={`whitespace-nowrap rounded border px-2.5 py-1 font-mono text-[9px] tracking-[0.22em] uppercase backdrop-blur-sm transition-all duration-200 sm:text-[10px] ${
-                  hoveredExtraHour
-                    ? "border-[#B7F536]/80 bg-[#090A08]/90 text-[#B7F536] shadow-[0_0_16px_rgba(183,245,54,0.4)] scale-105"
-                    : "border-[#B7F536]/35 bg-[#090A08]/65 text-[#B7F536]/85"
-                }`}
-              >
-                {hoveredExtraHour ? "THE EXTRA HOUR" : "+60 MINUTES"}
-              </div>
-            </Html>
-          )}
+        <sprite
+          position={[1.88, 1.65, 0.1]}
+          visible={
+            active &&
+            (archiveState === "ARCHIVE_IDLE" ||
+              archiveState === "BOOK_MOVING_TO_CENTER")
+          }
+          scale={hoveredExtraHour ? [1.78, 0.445, 1] : [1.7, 0.425, 1]}
+          raycast={noopRaycast}
+        >
+          <spriteMaterial
+            map={hoveredExtraHour ? assets.calloutHoverTex : assets.calloutIdleTex}
+            transparent
+            depthWrite={false}
+            depthTest={false}
+          />
+        </sprite>
       </group>
 
       {/* DYNAMIC CURVED GOLDEN ENERGY CONNECTION TO SELECTED BOOK (WORLD SPACE) */}

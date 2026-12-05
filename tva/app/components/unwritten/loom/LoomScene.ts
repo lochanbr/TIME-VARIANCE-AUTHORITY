@@ -9,6 +9,7 @@ import {
 } from "../../../data/timelines";
 import {
   createFramePlateTexture,
+  createFrameTopTagTexture,
   createGlowSpriteTexture,
   createLoomMaterials,
   createStatorNumeralAtlasTexture,
@@ -183,6 +184,8 @@ interface FrameRuntime {
   lampMat: THREE.MeshBasicMaterial;
   plateMat: THREE.MeshBasicMaterial;
   plateTex: THREE.Texture;
+  topTagMat: THREE.MeshBasicMaterial;
+  topTagTex: THREE.Texture;
   hitMesh: THREE.Mesh;
   textureLoadedAt: number | null;
   stdTexture: THREE.Texture | null;
@@ -225,6 +228,7 @@ export class LoomScene {
   private loomGroup: THREE.Group | null = null;
   private coreMat: THREE.ShaderMaterial | null = null;
   private coreGlowSprite: THREE.Sprite | null = null;
+  private hazeSprite: THREE.Sprite | null = null;
   private rings: { mesh: THREE.Object3D; omega: number }[] = [];
   private lampRingMesh: THREE.InstancedMesh | null = null;
   private statorLugs: { mat: THREE.MeshStandardMaterial }[] = [];
@@ -263,8 +267,9 @@ export class LoomScene {
 
   // Intro & Explore state
   private introElapsed = 0;
-  private introDuration = 3.8;
+  private introDuration = 2.6;
   private introSpeedMult = 1;
+  private warmupTimerId: number | null = null;
   private exploreDolly = 0;
   private exploreBoostTimer = 0;
 
@@ -393,8 +398,8 @@ export class LoomScene {
 
     if (next === "INTRO") {
       this.introElapsed = 0;
-      this.introDuration = 3.8;
-      this.introSpeedMult = isReturningVisit ? 3.8 / 1.4 : 1;
+      this.introDuration = 2.6;
+      this.introSpeedMult = isReturningVisit ? 2.6 / 1.2 : 1;
     } else if (next === "OVERVIEW") {
       this.introElapsed = this.introDuration;
       this.flowSpeed = CRUISE_SPEED;
@@ -570,8 +575,14 @@ export class LoomScene {
     if (this.disposed) return false;
     this.container = container;
 
-    const w = Math.max(1, container.clientWidth);
-    const h = Math.max(1, container.clientHeight);
+    const w = Math.max(
+      1,
+      container.clientWidth || (typeof window !== "undefined" ? window.innerWidth : 1440),
+    );
+    const h = Math.max(
+      1,
+      container.clientHeight || (typeof window !== "undefined" ? window.innerHeight : 900),
+    );
     this.quality = detectInitialQuality(w, h);
 
     const canvas = document.createElement("canvas");
@@ -590,80 +601,107 @@ export class LoomScene {
         alpha: false,
         powerPreference: "high-performance",
       });
-    } catch {
+    } catch (err) {
+      console.error("[LoomScene] WebGLRenderer creation failed:", err);
+      this.dispose();
       this.contextLostCb?.();
       return false;
     }
 
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, this.quality.dprCap),
-    );
-    renderer.setSize(w, h, false);
-    this.renderer = renderer;
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x050403);
-    scene.fog = new THREE.FogExp2(0x050403, 0.017);
-    this.scene = scene;
-
-    const fov = this.quality.isMobile
-      ? 62
-      : this.quality.isCompactViewport
-        ? 50
-        : 46;
-    const camera = new THREE.PerspectiveCamera(fov, w / h, 0.2, 180);
-    camera.position.set(0, 0.5, 0);
-    camera.lookAt(this.lookAtTarget);
-    this.applyCameraOffset(w, h, 0);
-    this.camera = camera;
-
-    if (this.quality.enableBloom) {
-      const composer = new EffectComposer(renderer);
-      composer.addPass(new RenderPass(scene, camera));
-      const bloom = new UnrealBloomPass(
-        new THREE.Vector2(
-          Math.max(1, Math.floor(w * 0.5)),
-          Math.max(1, Math.floor(h * 0.5)),
-        ),
-        0.55,
-        0.6,
-        0.82,
+    try {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.0;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio || 1, this.quality.dprCap),
       );
-      composer.addPass(bloom);
-      this.composer = composer;
-      this.bloomPass = bloom;
+      renderer.setSize(w, h, false);
+      this.renderer = renderer;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050403);
+      scene.fog = new THREE.FogExp2(0x050403, 0.017);
+      this.scene = scene;
+
+      const fov = this.quality.isMobile
+        ? 62
+        : this.quality.isCompactViewport
+          ? 50
+          : 46;
+      const camera = new THREE.PerspectiveCamera(fov, w / h, 0.2, 180);
+      camera.position.set(0, 0.5, 0);
+      camera.lookAt(this.lookAtTarget);
+      this.applyCameraOffset(w, h, 0);
+      this.camera = camera;
+
+      if (this.quality.enableBloom) {
+        const composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+        const bloom = new UnrealBloomPass(
+          new THREE.Vector2(
+            Math.max(1, Math.floor(w * 0.5)),
+            Math.max(1, Math.floor(h * 0.5)),
+          ),
+          0.48,
+          0.66,
+          0.84,
+        );
+        composer.addPass(bloom);
+        this.composer = composer;
+        this.bloomPass = bloom;
+      }
+
+      this.materials = createLoomMaterials(renderer);
+      this.glowTexture = createGlowSpriteTexture();
+      this.texturesToDispose.push(this.glowTexture);
+
+      this.buildLights(scene);
+      this.buildLoomMachine(scene);
+      this.buildRibs(scene);
+      this.buildLightShaft(scene);
+      this.buildDust(scene);
+      this.buildFramesAndThreads(scene);
+      this.buildSelectionPacketAndEmbers(scene);
+
+      if (typeof document !== "undefined" && document.fonts) {
+        void document.fonts.ready.then(() => {
+          if (!this.disposed) this.populateStatorNumerals();
+        });
+      } else {
+        this.populateStatorNumerals();
+      }
+
+      // Precompile shaders up-front inside guarded init block
+      renderer.compile(scene, camera);
+
+      this.attachEvents(container, canvas);
+
+      let revealed = false;
+      const revealNow = () => {
+        if (revealed || this.disposed) return;
+        revealed = true;
+        if (this.warmupTimerId !== null) {
+          window.clearTimeout(this.warmupTimerId);
+          this.warmupTimerId = null;
+        }
+        this.introElapsed = this.viewState === "INTRO" ? 0 : this.introDuration;
+        this.lastTickMs = performance.now();
+        this.updateScene(0.016);
+        this.renderFrame();
+        this.readyCb?.();
+        this.rafId = requestAnimationFrame(this.loop);
+      };
+
+      // Stage 2 -> Stage 3 safety ceiling: never stall UI past 320 ms
+      this.warmupTimerId = window.setTimeout(revealNow, 320);
+      this.loadTimelineTexturesStaged(revealNow);
+      return true;
+    } catch (err) {
+      console.error("[LoomScene] Scene initialization failed:", err);
+      this.dispose();
+      this.contextLostCb?.();
+      return false;
     }
-
-    this.materials = createLoomMaterials(renderer);
-    this.glowTexture = createGlowSpriteTexture();
-    this.texturesToDispose.push(this.glowTexture);
-
-    this.buildLights(scene);
-    this.buildLoomMachine(scene);
-    this.buildRibs(scene);
-    this.buildLightShaft(scene);
-    this.buildDust(scene);
-    this.buildFramesAndThreads(scene);
-    this.buildSelectionPacketAndEmbers(scene);
-
-    if (typeof document !== "undefined" && document.fonts) {
-      void document.fonts.ready.then(() => {
-        if (!this.disposed) this.populateStatorNumerals();
-      });
-    } else {
-      this.populateStatorNumerals();
-    }
-
-    this.loadTimelineTexturesStaged();
-    this.attachEvents(container, canvas);
-
-    this.lastTickMs = performance.now();
-    this.readyCb?.();
-    this.loop(this.lastTickMs);
-    return true;
   }
 
   private applyCameraOffset(w: number, h: number, focusBlend: number): void {
@@ -687,15 +725,22 @@ export class LoomScene {
   }
 
   private buildLights(scene: THREE.Scene): void {
-    const loomLight = new THREE.PointLight(0xffb52e, 140, 90, 2);
+    // Primary core light radiating into concentric bronze rings & frames with natural distance falloff
+    const loomLight = new THREE.PointLight(0xffb52e, 185, 92, 1.78);
     loomLight.position.set(0, 0, -52);
     scene.add(loomLight);
 
-    const camFill = new THREE.PointLight(0xf5c45e, 0.35, 36, 1.5);
-    camFill.position.set(0, 1.5, 2);
+    // Inner gear kicker casting soft golden reflections across inner bronze rings & stator lugs
+    const innerRingKicker = new THREE.PointLight(0xffe194, 42, 24, 1.7);
+    innerRingKicker.position.set(0, 0, -56.5);
+    scene.add(innerRingKicker);
+
+    // Restrained warm edge fill for foreground metallic frame bezels without washing out dark recesses
+    const camFill = new THREE.PointLight(0xf5c45e, 0.32, 34, 1.6);
+    camFill.position.set(0, 1.2, 1.5);
     scene.add(camFill);
 
-    const ambient = new THREE.AmbientLight(0x3b2812, 0.45);
+    const ambient = new THREE.AmbientLight(0x2b1b0c, 0.36);
     scene.add(ambient);
   }
 
@@ -730,16 +775,16 @@ export class LoomScene {
 
     const glowMat = new THREE.SpriteMaterial({
       map: this.glowTexture,
-      color: 0xffb52e,
+      color: 0xffcf6e,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.68,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
     });
     this.materialsToDispose.push(glowMat);
     const glowSprite = new THREE.Sprite(glowMat);
-    glowSprite.scale.set(18, 18, 1);
+    glowSprite.scale.set(16, 16, 1);
     glowSprite.position.set(0, 0, -60);
     loomGroup.add(glowSprite);
     this.coreGlowSprite = glowSprite;
@@ -946,16 +991,16 @@ export class LoomScene {
   }
 
   private buildLightShaft(scene: THREE.Scene): void {
-    const shaftGeo = new THREE.ConeGeometry(16, 62, 32, 1, true);
-    shaftGeo.rotateX(Math.PI / 2);
-    this.geometriesToDispose.push(shaftGeo);
+    // Soft radial corona with gentle volumetric rays centered strictly inside the Loom rings (no conical edge polygon)
+    const coronaGeo = new THREE.PlaneGeometry(38, 38);
+    this.geometriesToDispose.push(coronaGeo);
 
-    const shaftMat = new THREE.ShaderMaterial({
+    const coronaMat = new THREE.ShaderMaterial({
       vertexShader: SHAFT_VERTEX,
       fragmentShader: SHAFT_FRAGMENT,
       transparent: true,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       blending: THREE.AdditiveBlending,
       fog: false,
       uniforms: {
@@ -964,12 +1009,30 @@ export class LoomScene {
         uIntensity: { value: 1 },
       },
     });
-    this.materialsToDispose.push(shaftMat);
-    this.shaftMat = shaftMat;
+    this.materialsToDispose.push(coronaMat);
+    this.shaftMat = coronaMat;
 
-    const shaftMesh = new THREE.Mesh(shaftGeo, shaftMat);
-    shaftMesh.position.set(0, 0, -29);
-    scene.add(shaftMesh);
+    const coronaMesh = new THREE.Mesh(coronaGeo, coronaMat);
+    coronaMesh.position.set(0, 0, -59.6);
+    scene.add(coronaMesh);
+
+    if (this.glowTexture) {
+      const hazeMat = new THREE.SpriteMaterial({
+        map: this.glowTexture,
+        color: 0xd58a38,
+        transparent: true,
+        opacity: 0.22,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      this.materialsToDispose.push(hazeMat);
+      const hazeSprite = new THREE.Sprite(hazeMat);
+      hazeSprite.scale.set(42, 42, 1);
+      hazeSprite.position.set(0, 0, -58);
+      scene.add(hazeSprite);
+      this.hazeSprite = hazeSprite;
+    }
   }
 
   private buildDust(scene: THREE.Scene): void {
@@ -998,10 +1061,12 @@ export class LoomScene {
     this.geometriesToDispose.push(geo);
 
     const mat = new THREE.PointsMaterial({
-      color: 0xffb52e,
-      size: 0.14,
+      color: 0xffc65c,
+      map: this.glowTexture ?? undefined,
+      size: 0.22,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.44,
+      blending: THREE.AdditiveBlending,
       sizeAttenuation: true,
       depthWrite: false,
     });
@@ -1108,8 +1173,8 @@ export class LoomScene {
       const plateTex = createFramePlateTexture(item.code, item.title, item.tint);
       this.texturesToDispose.push(plateTex);
       const plateGeo = new THREE.PlaneGeometry(
-        Math.min(3.1, item.w * 0.72),
-        0.38,
+        Math.min(item.w * 0.96, 4.4),
+        0.54,
       );
       this.geometriesToDispose.push(plateGeo);
       const plateMat = new THREE.MeshBasicMaterial({
@@ -1119,8 +1184,25 @@ export class LoomScene {
       });
       this.materialsToDispose.push(plateMat);
       const plateMesh = new THREE.Mesh(plateGeo, plateMat);
-      plateMesh.position.set(-item.w * 0.13, -item.h / 2 - 0.42, 0.06);
+      plateMesh.position.set(0, -item.h / 2 - 0.36, 0.08);
       group.add(plateMesh);
+
+      const topTagTex = createFrameTopTagTexture(item.code, item.tint);
+      this.texturesToDispose.push(topTagTex);
+      const topTagGeo = new THREE.PlaneGeometry(
+        Math.min(item.w * 0.86, 3.8),
+        0.32,
+      );
+      this.geometriesToDispose.push(topTagGeo);
+      const topTagMat = new THREE.MeshBasicMaterial({
+        map: topTagTex,
+        transparent: true,
+        opacity: 0,
+      });
+      this.materialsToDispose.push(topTagMat);
+      const topTagMesh = new THREE.Mesh(topTagGeo, topTagMat);
+      topTagMesh.position.set(0, item.h / 2 + 0.25, 0.08);
+      group.add(topTagMesh);
 
       const hitGeo = new THREE.PlaneGeometry(item.w + 0.5, item.h + 0.5);
       this.geometriesToDispose.push(hitGeo);
@@ -1205,6 +1287,8 @@ export class LoomScene {
         lampMat,
         plateMat,
         plateTex,
+        topTagMat,
+        topTagTex,
         hitMesh,
         textureLoadedAt: null,
         stdTexture: null,
@@ -1225,7 +1309,7 @@ export class LoomScene {
     }
   }
 
-  private loadTimelineTexturesStaged(): void {
+  private loadTimelineTexturesStaged(onForegroundDone?: () => void): void {
     const maxAniso = Math.min(
       4,
       this.renderer?.capabilities.getMaxAnisotropy() ?? 4,
@@ -1260,6 +1344,17 @@ export class LoomScene {
           },
           undefined,
           () => {
+            if (!this.disposed && !frame.stdTexture) {
+              const fbTex = createFramePlateTexture(
+                frame.item.code,
+                frame.item.title,
+                frame.item.tint,
+              );
+              this.texturesToDispose.push(fbTex);
+              frame.stdTexture = fbTex;
+              frame.windowMesh.material.uniforms.uMap.value = fbTex;
+              frame.textureLoadedAt = this.simTime;
+            }
             remaining -= 1;
             if (remaining === 0) onDone?.();
           },
@@ -1267,9 +1362,11 @@ export class LoomScene {
       }
     };
 
-    loadBatch([0, 1, 2, 3, 4, 5], () => {
+    // Foreground panels nearest camera first, then deeper corridor panels
+    loadBatch([7, 8, 9, 10, 11, 6], () => {
+      onForegroundDone?.();
       if (!this.disposed) {
-        loadBatch([6, 7, 8, 9, 10, 11]);
+        loadBatch([5, 4, 3, 2, 1, 0]);
       }
     });
   }
@@ -1495,19 +1592,19 @@ export class LoomScene {
       }
     }
 
-    const introSec = this.reducedMotion ? 3.8 : this.introElapsed;
+    const introSec = this.reducedMotion ? 2.6 : this.introElapsed;
     const introCore = this.reducedMotion
       ? 1
-      : easeOutExpo(clamp((introSec - 0.55) / 0.6, 0, 1));
+      : easeOutExpo(clamp((introSec - 0.12) / 0.65, 0, 1));
     const introRingSpin = this.reducedMotion
       ? 1
-      : smoothstep(0.55, 1.15, introSec);
+      : smoothstep(0.18, 0.85, introSec);
     const introThreads = this.reducedMotion
       ? 1
-      : smoothstep(1.5, 2.3, introSec);
+      : smoothstep(0.55, 1.35, introSec);
     const introFrames = this.reducedMotion
       ? 1
-      : smoothstep(1.9, 2.9, introSec);
+      : smoothstep(0.75, 1.65, introSec);
 
     // 2. Summon target easing over 1.2 s
     if (this.summonActive) {
@@ -1613,7 +1710,10 @@ export class LoomScene {
         isLimePulse && pulseProgress < 0.25 ? 1 - pulseProgress / 0.25 : 0;
     }
     if (this.coreGlowSprite) {
-      this.coreGlowSprite.material.opacity = 0.72 * introCore;
+      this.coreGlowSprite.material.opacity = 0.68 * introCore;
+    }
+    if (this.hazeSprite) {
+      this.hazeSprite.material.opacity = 0.22 * introCore;
     }
 
     const ringSpinFactor =
@@ -1947,9 +2047,11 @@ export class LoomScene {
 
       f.bezelMesh.visible = alpha > 0.02;
       f.lampMat.opacity =
-        (0.45 + 0.55 * f.hoverAmount + 0.35 * pulseWindowHit) * alpha;
-      f.plateMat.opacity =
-        smoothstep(0.25, 0.4, u) * alpha * (isLockedMode ? 0.3 : 1);
+        (0.55 + 0.55 * f.hoverAmount + 0.35 * pulseWindowHit) * alpha;
+      const badgeOpacity =
+        smoothstep(0.08, 0.22, u) * alpha * (isLockedMode ? 0.45 : 0.96);
+      f.plateMat.opacity = badgeOpacity;
+      f.topTagMat.opacity = badgeOpacity;
 
       // Update Stator Lug brightness + clockwise ignite + flash
       const lug = this.statorLugs[i];
@@ -2088,17 +2190,27 @@ export class LoomScene {
   }
 
   private renderFrame(): void {
-    if (!this.renderer || !this.scene || !this.camera) return;
-    if (this.quality.enableBloom && this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
+    if (!this.renderer || !this.scene || !this.camera || this.contextLost) return;
+    try {
+      if (this.quality.enableBloom && this.composer) {
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
+    } catch (err) {
+      console.error("[LoomScene] Render failure, switching to fallback:", err);
+      this.contextLost = true;
+      this.contextLostCb?.();
     }
   }
 
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.warmupTimerId !== null) {
+      window.clearTimeout(this.warmupTimerId);
+      this.warmupTimerId = null;
+    }
     cancelAnimationFrame(this.rafId);
 
     this.resizeObserver?.disconnect();
@@ -2133,11 +2245,7 @@ export class LoomScene {
 
     if (this.renderer) {
       this.renderer.dispose();
-      try {
-        this.renderer.forceContextLoss();
-      } catch {
-        // Ignore if context already lost
-      }
+      this.renderer = null;
     }
 
     if (this.canvas && this.canvas.parentElement) {
