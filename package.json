@@ -1,0 +1,13 @@
+{
+  "scripts": {
+    "dev": "npm --prefix tva run dev",
+    "build": "npm --prefix tva run build",
+    "start": "npm --prefix tva run start",
+    "lint": "npm --prefix tva run lint"
+  },
+  "dependencies": {
+    "framer-motion": "^14.14.0",
+    "gsap": "^3.15.1",
+    "lucide-react": "^1.87.0"
+  }
+}
