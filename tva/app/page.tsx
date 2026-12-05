@@ -22,15 +22,22 @@ export default function Home() {
     const openParam = params.get("open");
     const bookParam = params.get("book");
     let skipFromNav = false;
+    let storedSelectBook: string | null = null;
     try {
       skipFromNav =
         window.sessionStorage.getItem("tva_return_to_homepage") === "1";
       if (skipFromNav) {
         window.sessionStorage.removeItem("tva_return_to_homepage");
       }
+      storedSelectBook = window.sessionStorage.getItem("tva:select-book");
+      if (storedSelectBook) {
+        window.sessionStorage.removeItem("tva:select-book");
+      }
     } catch {
       // Ignore storage access restrictions
     }
+
+    const effectiveBookParam = bookParam ?? storedSelectBook;
 
     const persisted = loadPersistedTemporalSession();
     const hasRestorableSession = Boolean(
@@ -54,8 +61,8 @@ export default function Home() {
       setStage("homepage");
       if (openParam === "index") {
         setInitialIndexOpen(true);
-        if (bookParam) {
-          setInitialIndexBookId(bookParam);
+        if (effectiveBookParam) {
+          setInitialIndexBookId(effectiveBookParam);
         }
         // Clean URL query neatly without triggering reload
         window.history.replaceState({}, "", "/");

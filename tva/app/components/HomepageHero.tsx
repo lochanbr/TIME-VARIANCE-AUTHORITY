@@ -404,6 +404,7 @@ export function HomepageHero({
             onClose={handleCloseIndex}
             onChooseBook={handleChooseBookFromIndex}
             initialBookId={lastIndexBookId}
+            autoSelectInitialBook={Boolean(initialSelectedBookId)}
           />
         </div>
       )}

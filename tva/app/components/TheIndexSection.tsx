@@ -18,6 +18,7 @@ interface TheIndexSectionProps {
   onClose: () => void;
   onChooseBook: (book: IndexBook) => void;
   initialBookId?: string | null;
+  autoSelectInitialBook?: boolean;
 }
 
 function detectWebGLSupport(): boolean {
@@ -40,8 +41,10 @@ export function TheIndexSection({
   onClose,
   onChooseBook,
   initialBookId = null,
+  autoSelectInitialBook = false,
 }: TheIndexSectionProps) {
   const returnBtnRef = useRef<HTMLButtonElement>(null);
+  const autoSelectedRef = useRef<boolean>(false);
   const transitionTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const orbitVersionRef = useRef<number>(0);
   const pendingNextBookRef = useRef<IndexBook | null>(null);
@@ -215,6 +218,22 @@ export function TheIndexSection({
     ],
   );
 
+  // One-shot deep-link selection when entering THE INDEX from The Loom
+  useEffect(() => {
+    if (!active || !autoSelectInitialBook || !initialBookId) return;
+    if (autoSelectedRef.current) return;
+    const targetBook = INDEX_BOOKS.find((b) => b.id === initialBookId);
+    if (!targetBook) return;
+
+    const tAutoSelect = setTimeout(() => {
+      if (autoSelectedRef.current) return;
+      autoSelectedRef.current = true;
+      handleSelectBook(targetBook);
+    }, 220);
+
+    return () => clearTimeout(tAutoSelect);
+  }, [active, autoSelectInitialBook, handleSelectBook, initialBookId]);
+
   // Final phase when book completes smooth return back to its exact circular slot
   const handleBookReturnedToArchive = useCallback(
     (book: IndexBook) => {
@@ -325,6 +344,22 @@ export function TheIndexSection({
       webglReady,
     ],
   );
+
+  // One-shot deep-link selection when entering THE INDEX from The Loom
+  useEffect(() => {
+    if (!active || !autoSelectInitialBook || !initialBookId) return;
+    if (autoSelectedRef.current) return;
+    const targetBook = INDEX_BOOKS.find((b) => b.id === initialBookId);
+    if (!targetBook) return;
+
+    const tAutoSelect = setTimeout(() => {
+      if (autoSelectedRef.current) return;
+      autoSelectedRef.current = true;
+      handleSelectBook(targetBook);
+    }, 220);
+
+    return () => clearTimeout(tAutoSelect);
+  }, [active, autoSelectInitialBook, handleSelectBook, initialBookId]);
 
   // Keyboard navigation: active ONLY when THE INDEX is open
   useEffect(() => {
