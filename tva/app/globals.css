@@ -456,3 +456,174 @@
     transform: scaleX(1);
   }
 }
+
+@keyframes tvaRingCw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tvaRingCcw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes tvaPrinterHum {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(0.22px, -0.2px, 0);
+  }
+  50% {
+    transform: translate3d(-0.2px, 0.2px, 0);
+  }
+  75% {
+    transform: translate3d(0.18px, 0.14px, 0);
+  }
+}
+
+@keyframes tvaSlotScan {
+  0%,
+  100% {
+    transform: translateX(-35%);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateX(35%);
+    opacity: 1;
+  }
+}
+
+@keyframes tvaPulseOut {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.78;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes tvaBreathSlow {
+  0%,
+  100% {
+    transform: scale(0.95);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.95;
+  }
+}
+
+@keyframes tvaPistonStroke {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(8px);
+  }
+}
+
+@keyframes tvaBackdropDrift {
+  0%,
+  100% {
+    transform: scale(1.04) translate3d(0px, 0px, 0px);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-10px, -6px, 0px);
+  }
+}
+
+@keyframes tvaRaySweep {
+  0%,
+  100% {
+    transform: rotate(-7deg) translateX(-2%);
+    opacity: 0.34;
+  }
+  50% {
+    transform: rotate(5deg) translateX(3%);
+    opacity: 0.62;
+  }
+}
+
+@keyframes tvaCloudDrift {
+  0% {
+    transform: translateX(-14%);
+  }
+  50% {
+    transform: translateX(12%);
+  }
+  100% {
+    transform: translateX(-14%);
+  }
+}
+
+@keyframes tvaReedPulse {
+  0%,
+  100% {
+    transform: scaleY(0.84);
+  }
+  50% {
+    transform: scaleY(1.16);
+  }
+}
+
+/* ============================================================
+   TVA // 80MM THERMAL RECEIPT PRINT STYLESHEET
+   ============================================================ */
+@page {
+  size: 80mm 192mm;
+  margin: 3mm;
+}
+
+@media print {
+  html,
+  body,
+  #app-root,
+  #homepage-stage,
+  #tva-invoice-portal {
+    width: 80mm !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #19140e !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    position: static !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print\:hidden {
+    display: none !important;
+  }
+
+  #tva-printable-invoice {
+    width: 74mm !important;
+    max-width: 74mm !important;
+    margin: 0 auto !important;
+    padding: 2mm !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

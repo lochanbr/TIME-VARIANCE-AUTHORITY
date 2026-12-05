@@ -1,6 +1,10 @@
 "use client";
 
-import type { IndexBook } from "../../data/indexBooks";
+import {
+  formatTemporalServiceFee,
+  getBookServiceFee,
+  type IndexBook,
+} from "../../data/indexBooks";
 import { TEMPORAL_PLANS } from "../../data/temporalPlans";
 import { TemporalMemoryProjection } from "./TemporalMemoryProjection";
 
@@ -27,6 +31,8 @@ export function TemporalRecordSpread({
 }: TemporalRecordSpreadProps) {
   const missionPlan = TEMPORAL_PLANS[book.id];
   const temporalObjective = missionPlan?.missionTagline ?? book.description;
+  const serviceFeeUsd = book.serviceFeeUsd ?? getBookServiceFee(book.id);
+  const formattedFee = formatTemporalServiceFee(serviceFeeUsd);
 
   const d = (ms: number) => (reducedMotion ? "0ms" : visible ? `${ms}ms` : "0ms");
 
@@ -207,7 +213,7 @@ export function TemporalRecordSpread({
              ========================================================= */}
           <section
             aria-label="Activity Reveal and Directive"
-            className="relative min-w-0 flex flex-col justify-between gap-3.5 px-3.5 py-4 text-[#19140E] min-[376px]:px-5 min-[376px]:py-5 md:px-7 md:py-6"
+            className="relative min-w-0 flex flex-col justify-between gap-3 px-3.5 py-3.5 text-[#19140E] min-[376px]:px-5 min-[376px]:py-4.5 md:px-7 md:py-5"
             style={{
               background:
                 "linear-gradient(255deg, #EFE3C7 0%, #F7EEDB 55%, #E7D5B3 100%)",
@@ -220,14 +226,14 @@ export function TemporalRecordSpread({
               className="pointer-events-none absolute inset-2 border border-[#9E6E2F]/35 sm:inset-2.5"
             />
 
-            {/* Phase 4 Reveal: Header, Fluid Serif Title, Description, Metadata, Objective */}
+            {/* Phase 4 Reveal: Header, Fluid Serif Title, Description, Metadata, Objective & Service Fee */}
             <div
-              className={`relative z-10 min-w-0 flex flex-col gap-3 sm:gap-3.5 transition-all duration-500 ${
+              className={`relative z-10 min-w-0 flex flex-col gap-2.5 sm:gap-3 transition-all duration-500 ${
                 visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
               }`}
               style={{ transitionDelay: d(160) }}
             >
-              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#8E622A]/40 pb-2.5">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#8E622A]/40 pb-2">
                 <span className="inline-flex items-center gap-2 rounded-sm border border-[#19140E]/20 bg-[#19140E] px-2.5 py-1 font-mono text-[9px] font-semibold tracking-[0.16em] text-[#B7F536] uppercase min-[376px]:text-[10px] min-[376px]:tracking-[0.2em]">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#B7F536]" />
                   YOUR NEXT 60 MINUTES
@@ -238,17 +244,17 @@ export function TemporalRecordSpread({
               </div>
 
               {/* Fluid Editorial Serif Headline (wraps cleanly across 320px - desktop) */}
-              <h2 className="font-serif text-[clamp(1.35rem,5.4vw,1.75rem)] leading-[1.18] font-bold tracking-[0.02em] text-[#15110B] uppercase break-words">
+              <h2 className="font-serif text-[clamp(1.32rem,5.2vw,1.7rem)] leading-[1.16] font-bold tracking-[0.02em] text-[#15110B] uppercase break-words">
                 {book.activity}
               </h2>
 
               {/* Readable Sans-Serif Description */}
-              <p className="font-body text-[14px] leading-[1.6] text-[#2A221A] min-[376px]:text-[15px] sm:leading-relaxed">
+              <p className="font-body text-[13.5px] leading-[1.58] text-[#2A221A] min-[376px]:text-[14.5px] sm:leading-relaxed">
                 {book.description}
               </p>
 
               {/* Separated Metadata Elements (stacks below 360px, 2 columns 360px+) */}
-              <div className="grid grid-cols-1 gap-2.5 border-y border-[#8E622A]/30 py-3 min-[360px]:grid-cols-2 min-[360px]:gap-3">
+              <div className="grid grid-cols-1 gap-2 border-y border-[#8E622A]/30 py-2.5 min-[360px]:grid-cols-2 min-[360px]:gap-3">
                 <div className="min-w-0">
                   <span className="block font-mono text-[9px] tracking-[0.18em] text-[#7A4E22] uppercase min-[376px]:tracking-[0.22em]">
                     CATEGORY
@@ -268,19 +274,34 @@ export function TemporalRecordSpread({
               </div>
 
               {/* Mission Classification / Temporal Objective */}
-              <div className="rounded-sm border border-[#8E622A]/30 bg-[#EBDCB9]/60 px-3 py-2.5 sm:px-3.5">
+              <div className="rounded-sm border border-[#8E622A]/30 bg-[#EBDCB9]/60 px-3 py-2 sm:px-3.5">
                 <span className="block font-mono text-[9px] font-semibold tracking-[0.18em] text-[#6B441C] uppercase min-[376px]:tracking-[0.22em]">
                   TEMPORAL OBJECTIVE
                 </span>
-                <p className="mt-1 font-body text-[13px] leading-relaxed text-[#261E16] sm:text-[13px]">
+                <p className="mt-0.5 font-body text-[12.5px] leading-relaxed text-[#261E16] sm:text-[13px]">
                   {temporalObjective}
                 </p>
+              </div>
+
+              {/* Classified TVA Temporal Service Fee */}
+              <div className="border-t border-[#8E622A]/35 pt-2.5">
+                <span className="block font-mono text-[9px] font-semibold tracking-[0.18em] text-[#6B441C] uppercase min-[376px]:tracking-[0.22em]">
+                  TVA {"//"} TEMPORAL SERVICE FEE
+                </span>
+                <div className="mt-1 flex items-baseline gap-1.5">
+                  <span className="font-serif text-[clamp(1.4rem,4.6vw,1.8rem)] leading-none font-bold tracking-[0.015em] text-[#15110B] tabular-nums">
+                    {formattedFee}
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold tracking-[0.16em] text-[#6B441C] uppercase sm:text-[11px]">
+                    USD
+                  </span>
+                </div>
               </div>
             </div>
 
             {/* Phase 5 Reveal: Touch-Friendly Integrated Dossier Primary & Secondary Actions */}
             <div
-              className={`relative z-10 mt-auto flex flex-col gap-2.5 border-t border-[#8E622A]/35 pt-3.5 transition-all duration-500 ${
+              className={`relative z-10 mt-auto flex flex-col gap-2 border-t border-[#8E622A]/35 pt-3 transition-all duration-500 ${
                 visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
               }`}
               style={{ transitionDelay: d(260) }}
@@ -288,12 +309,12 @@ export function TemporalRecordSpread({
               <button
                 type="button"
                 onClick={() => onChooseHour(book)}
-                className="group flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-sm border border-[#19140E]/45 bg-[#B7F536] px-4 py-3 font-label text-[13px] font-bold tracking-[0.16em] text-[#090A08] uppercase shadow-[0_4px_18px_rgba(183,245,54,0.35)] transition-all duration-200 hover:bg-[#C6FA58] hover:shadow-[0_6px_26px_rgba(183,245,54,0.58)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#19140E] sm:px-5 sm:text-[14px] sm:tracking-[0.18em]"
+                className="group flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-sm border border-[#19140E]/45 bg-[#B7F536] px-3.5 py-2.5 text-center font-label text-[12px] font-bold tracking-[0.11em] text-[#090A08] uppercase shadow-[0_4px_18px_rgba(183,245,54,0.35)] transition-all duration-200 hover:bg-[#C6FA58] hover:shadow-[0_6px_26px_rgba(183,245,54,0.58)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#19140E] min-[376px]:px-4 min-[376px]:text-[13px] min-[376px]:tracking-[0.15em] sm:px-5 sm:text-[14px] sm:tracking-[0.17em]"
               >
-                <span>CHOOSE THIS HOUR</span>
+                <span>AUTHORIZE THIS MOMENT</span>
                 <span
                   aria-hidden="true"
-                  className="inline-block transition-transform duration-200 group-hover:translate-x-1"
+                  className="inline-block shrink-0 transition-transform duration-200 group-hover:translate-x-1"
                 >
                   →
                 </span>

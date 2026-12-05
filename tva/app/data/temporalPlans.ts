@@ -490,8 +490,15 @@ export const TEMPORAL_PLANS: Record<string, TemporalMissionPlan> = {
 
 export interface PersistedTemporalSession {
   bookId: string;
-  phase: "briefing" | "ready" | "running" | "paused" | "completed";
+  phase:
+    | "briefing"
+    | "ready"
+    | "running"
+    | "paused"
+    | "completed"
+    | "ended_early";
   startedAtMs: number | null;
   accumulatedElapsedMs: number;
   completedStages: string[];
+  endedAtMs?: number | null;
 }

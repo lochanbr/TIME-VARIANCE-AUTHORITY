@@ -172,10 +172,10 @@ export function TemporalMemoryProjection({
     ];
 
     for (const adjIdx of adjacentIndices) {
-      const spec = MEMORY_ARTWORK_MAP[INDEX_BOOKS[adjIdx].id];
-      if (spec) {
+      const adjBook = INDEX_BOOKS[adjIdx];
+      if (adjBook?.bookArtwork) {
         const preloader = new window.Image();
-        preloader.src = spec.src;
+        preloader.src = adjBook.bookArtwork;
       }
     }
   }, [book.id, visible]);
@@ -427,7 +427,7 @@ export function TemporalMemoryProjection({
       >
         <Image
           key={displayBook.id}
-          src={artwork.src}
+          src={displayBook.bookArtwork}
           alt={artwork.alt}
           fill
           sizes="(max-width: 768px) 92vw, 420px"
