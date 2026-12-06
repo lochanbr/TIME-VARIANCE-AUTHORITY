@@ -619,12 +619,12 @@ export default function UnwrittenTimeline() {
         </div>
 
         {/* BOTTOM STAGE AREA: BALANCED 3-COLUMN GRID SO CTA SITS DEAD CENTER AT MIDDLE BOTTOM */}
-        <footer className="relative flex flex-col items-center justify-end gap-3 pb-11 sm:pb-2">
+        <footer className="relative flex flex-col items-center justify-end gap-2 pb-8 sm:pb-8">
           {/* Summoned branch pill for coarse/touch pointers before opening full card */}
           {summonedItem &&
             !isFocusPhase &&
             (isCoarsePointer || isExplore) && (
-              <div className="pointer-events-auto mb-1 flex items-center gap-3 rounded-lg border border-[#B7F536]/60 bg-[#050403]/92 px-4 py-2 backdrop-blur-md">
+              <div className="pointer-events-auto mb-14 sm:mb-1 flex items-center gap-3 rounded-lg border border-[#B7F536]/60 bg-[#050403]/92 px-4 py-2 backdrop-blur-md">
                 <div className="text-left">
                   <div className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#B7F536] uppercase">
                     {summonedItem.code} {"//"} {summonedItem.title}
@@ -686,7 +686,7 @@ export default function UnwrittenTimeline() {
               </button>
 
               {!isFocusPhase && (
-                <span className="font-mono text-[11px] tracking-[0.14em] text-[#C48A3E] uppercase [@media(max-height:500px)]:hidden">
+                <span className="max-w-xs sm:max-w-none px-2 font-mono text-[10px] leading-snug tracking-[0.12em] text-[#E8B45C]/90 uppercase drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] sm:text-[11px] sm:tracking-[0.14em] [@media(max-height:500px)]:hidden">
                   SCROLL OR CLICK ANY PANEL TO VIEW CONCEPT · ENTER THE INDEX
                 </span>
               )}

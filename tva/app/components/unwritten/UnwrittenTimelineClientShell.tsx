@@ -83,7 +83,7 @@ const DynamicUnwrittenTimeline = dynamic(() => import("./UnwrittenTimeline"), {
         </div>
       </div>
 
-      <footer className="flex justify-center pb-11 sm:pb-2">
+      <footer className="flex justify-center pb-8">
         <Link
           href="/the-index"
           className="inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-xl border border-[#D9FF84]/75 bg-[#B7F536] px-7 py-3.5 font-mono text-xs font-bold tracking-[0.14em] text-[#131F00] uppercase"

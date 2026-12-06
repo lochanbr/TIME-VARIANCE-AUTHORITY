@@ -1,26 +1,36 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  CharacterExpression,
+  CharacterFacing,
+  CharacterPose,
+} from "../types/character3d";
 import { MissMinutesAdapter } from "./MissMinutesAdapter";
+import type { OrientationMissMinutesPatch } from "./orientation/TemporalOrientation";
 import { TvaOfficeEnvironment } from "./TvaOfficeEnvironment";
-import type { CharacterExpression, CharacterFacing, CharacterPose } from "../types/character3d";
+
+const LazyTemporalOrientation = dynamic(
+  () =>
+    import("./orientation/TemporalOrientation").then(
+      (m) => m.TemporalOrientation,
+    ),
+  { ssr: false },
+);
 
 interface TvaIntroductionProps {
   onProceed: () => void;
 }
 
-type WaitingStep = 2 | 3 | 4 | null;
-
 const INTRO_DIALOGUE = "Well, hello there! I'm Miss Minutes";
-
-function easeInOutCubic(t: number) {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
 
 export function TvaIntroduction({ onProceed }: TvaIntroductionProps) {
   // Ground-anchored horizontal position (% of stage width) & vertical drop offset (px above ground)
   const [charVisible, setCharVisible] = useState(false);
   const [charX, setCharX] = useState(50);
+  const [mmBottomPx, setMmBottomPx] = useState(24);
+  const [mmScale, setMmScale] = useState(1);
   const [dropOffsetPx, setDropOffsetPx] = useState(-900);
   const [pose, setPose] = useState<CharacterPose>("falling");
   const [facing, setFacing] = useState<CharacterFacing>("front");
@@ -34,26 +44,56 @@ export function TvaIntroduction({ onProceed }: TvaIntroductionProps) {
   const [impactRing, setImpactRing] = useState(false);
   const [officeRevealed, setOfficeRevealed] = useState(false);
 
+  // H0 transition into THE TEMPORAL ORIENTATION (replaces legacy 3-panel tour)
+  const [orientationActive, setOrientationActive] = useState(false);
+  const [hideLegacyOffice, setHideLegacyOffice] = useState(false);
+  const [previewStaticHall, setPreviewStaticHall] = useState(false);
+
   // Opening introduction dialogue state
   const [introSpeechVisible, setIntroSpeechVisible] = useState(false);
   const [introTypedCount, setIntroTypedCount] = useState(0);
 
-  // Strictly sequential reveal states
-  const [panel1Visible, setPanel1Visible] = useState(false);
-  const [panel2Visible, setPanel2Visible] = useState(false);
-  const [panel3Visible, setPanel3Visible] = useState(false);
-  const [finalStageVisible, setFinalStageVisible] = useState(false);
-
   // Viewport responsiveness
   const [isDesktop, setIsDesktop] = useState(true);
 
-  // Interaction locks
-  const [waitingForStep, setWaitingForStep] = useState<WaitingStep>(null);
-  const waitingForStepRef = useRef<WaitingStep>(null);
-  const isAnimatingRef = useRef<boolean>(true);
   const sessionIdRef = useRef<number>(0);
   const charXRef = useRef(50);
-  const celebrateRafRef = useRef<number | null>(null);
+
+  // Preload Orientation bundle during idle frames while pre-H0 intro plays
+  useEffect(() => {
+    const preload = () => {
+      void import("./orientation/TemporalOrientation");
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(preload);
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const tid = window.setTimeout(preload, 200);
+    return () => window.clearTimeout(tid);
+  }, []);
+
+  const handleOrientationMmPatch = useCallback(
+    (patch: OrientationMissMinutesPatch) => {
+      if (patch.charXPercent !== undefined) {
+        charXRef.current = patch.charXPercent;
+        setCharX(patch.charXPercent);
+      }
+      if (patch.bottomPx !== undefined) setMmBottomPx(patch.bottomPx);
+      if (patch.scale !== undefined) setMmScale(patch.scale);
+      if (patch.pose !== undefined) setPose(patch.pose);
+      if (patch.facing !== undefined) setFacing(patch.facing);
+      if (patch.expression !== undefined) setExpression(patch.expression);
+      if (patch.pointAngleDeg !== undefined) setPointAngleDeg(patch.pointAngleDeg);
+      if (patch.walkPhase !== undefined) setWalkPhase(patch.walkPhase);
+      if (patch.isSpeaking !== undefined) setIsSpeaking(patch.isSpeaking);
+      if (patch.speakPhase !== undefined) setSpeakPhase(patch.speakPhase);
+    },
+    [],
+  );
 
   useEffect(() => {
     const updateViewport = () => {
@@ -75,196 +115,62 @@ export function TvaIntroduction({ onProceed }: TvaIntroductionProps) {
     });
   }, []);
 
-  /**
-   * Walks Miss Minutes horizontally along the fixed ground plane (dropOffsetPx stays 0).
-   */
-  const walkAlongGround = useCallback(
-    (targetX: number, durationMs: number, sessionId: number) => {
-      return new Promise<void>((resolve) => {
-        const startX = charXRef.current;
-        const dx = targetX - startX;
-        const reducedMotion =
-          typeof window !== "undefined" &&
-          window.matchMedia &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-        if (Math.abs(dx) > 1) {
-          setFacing(dx >= 0 ? "right" : "left");
-        }
-        setDropOffsetPx(0);
-        setPose(reducedMotion ? "idle" : "walk");
-        setExpression("cheerful");
-
-        const actualDuration = reducedMotion ? Math.min(360, durationMs) : durationMs;
-        let startTs: number | null = null;
-        let lastTs: number | null = null;
-        let phase = 0;
-
-        const step = (ts: number) => {
-          if (sessionIdRef.current !== sessionId) return;
-          if (startTs === null) startTs = ts;
-          if (lastTs === null) lastTs = ts;
-
-          const dt = (ts - lastTs) / 1000;
-          lastTs = ts;
-
-          const t = Math.min(1, (ts - startTs) / actualDuration);
-          const eased = easeInOutCubic(t);
-
-          setCharXBoth(startX + dx * eased);
-
-          if (!reducedMotion) {
-            phase += dt * 11;
-            setWalkPhase(phase);
-          }
-
-          if (t < 1) {
-            requestAnimationFrame(step);
-          } else {
-            setWalkPhase(0);
-            setPose("idle");
-            resolve();
-          }
-        };
-
-        requestAnimationFrame(step);
-      });
-    },
-    [setCharXBoth]
-  );
-
-  /**
-   * Turns Miss Minutes toward the target information panel, raises her arm,
-   * and completes pointing BEFORE the panel is revealed.
-   */
-  const turnAndPoint = useCallback(
-    async (
-      targetFacing: CharacterFacing,
-      angleDeg: number,
-      sessionId: number,
-      expr: CharacterExpression = "cheerful"
-    ) => {
-      if (sessionIdRef.current !== sessionId) return;
-      setFacing(targetFacing);
-      setExpression(expr);
-      await sleep(200);
-      if (sessionIdRef.current !== sessionId) return;
-      setPointAngleDeg(angleDeg);
-      setPose("point");
-      await sleep(460);
-    },
-    [sleep]
-  );
-
-  /**
-   * Runs a temporary continuous pose cycle (dustoff or wave) while feet stay on the ground.
-   */
-  const runTimedPose = useCallback(
-    (targetPose: CharacterPose, durationMs: number, speed: number, sessionId: number) => {
-      return new Promise<void>((resolve) => {
-        const reducedMotion =
-          typeof window !== "undefined" &&
-          window.matchMedia &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-        setPose(targetPose);
-        if (reducedMotion) {
-          setWalkPhase(0.4);
-          setTimeout(() => {
-            if (sessionIdRef.current === sessionId) {
-              setWalkPhase(0);
-              resolve();
-            }
-          }, Math.min(450, durationMs));
-          return;
-        }
-
-        let startTs: number | null = null;
-        let lastTs: number | null = null;
-        let phase = 0;
-
-        const step = (ts: number) => {
-          if (sessionIdRef.current !== sessionId) return;
-          if (startTs === null) startTs = ts;
-          if (lastTs === null) lastTs = ts;
-
-          const dt = (ts - lastTs) / 1000;
-          lastTs = ts;
-
-          phase += dt * speed;
-          setWalkPhase(phase);
-
-          if (ts - startTs < durationMs) {
-            requestAnimationFrame(step);
-          } else {
-            setWalkPhase(0);
-            resolve();
-          }
-        };
-
-        requestAnimationFrame(step);
-      });
-    },
-    []
-  );
-
-  /**
-   * Runs Miss Minutes' cheerful final celebration loop on the ground.
-   */
-  const startCelebrationLoop = useCallback((sessionId: number) => {
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    setFacing("front");
-    setExpression("encouraging");
-    setPose("celebrate");
-
-    if (reducedMotion) {
-      setWalkPhase(0.5);
-      return;
-    }
-
-    let lastTs: number | null = null;
-    let phase = 0;
-
-    const tickCelebrate = (ts: number) => {
-      if (sessionIdRef.current !== sessionId) return;
-      if (lastTs === null) lastTs = ts;
-      const dt = (ts - lastTs) / 1000;
-      lastTs = ts;
-      phase += dt * 4.2;
-      setWalkPhase(phase);
-      celebrateRafRef.current = requestAnimationFrame(tickCelebrate);
-    };
-
-    celebrateRafRef.current = requestAnimationFrame(tickCelebrate);
-  }, []);
-
-  // =========================================================
-  // OPENING SEQUENCE:
-  // FALL -> LAND -> GET UP & DUST OFF -> WAVE -> INTRODUCE HERSELF
-  // -> REVEAL OFFICE VIDEO -> WHITEBOARD (3s) -> WALK LEFT -> PANEL 1
-  // =========================================================
   useEffect(() => {
     const sid = ++sessionIdRef.current;
-    isAnimatingRef.current = true;
-    waitingForStepRef.current = null;
+
+    // Debug inspection modes (?orient_preview= or ?orient_time=): jump straight to H0
+    const params =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search)
+        : null;
+    const previewMode = params?.get("orient_preview") ?? null;
+    const seekMode = params?.get("orient_time") ?? null;
+    if (previewMode === "dial" || previewMode === "console" || previewMode === "wide") {
+      Promise.resolve().then(() => {
+        if (sessionIdRef.current !== sid) return;
+        setCharVisible(false);
+        setShowBoard(false);
+        setOfficeRevealed(true);
+        setHideLegacyOffice(true);
+        setPreviewStaticHall(true);
+        setOrientationActive(true);
+      });
+      return () => {
+        sessionIdRef.current += 1;
+      };
+    }
+    if (seekMode !== null) {
+      Promise.resolve().then(() => {
+        if (sessionIdRef.current !== sid) return;
+        setCharVisible(true);
+        setCharXBoth(50);
+        setDropOffsetPx(0);
+        setMmBottomPx(24);
+        setMmScale(1);
+        setPose("idle");
+        setFacing("front");
+        setExpression("cheerful");
+        setShowBoard(false);
+        setOfficeRevealed(true);
+        setOrientationActive(true);
+      });
+      return () => {
+        sessionIdRef.current += 1;
+      };
+    }
 
     const runOpening = async () => {
       const reducedMotion =
         typeof window !== "undefined" &&
         window.matchMedia &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const desktopNow = typeof window !== "undefined" ? window.innerWidth >= 1024 : true;
 
       // 1. Pure black screen
       await sleep(550);
       if (sessionIdRef.current !== sid) return;
 
       // 2. Miss Minutes falls naturally from top of screen down to ground near center
-      const startDrop = desktopNow ? -Math.max(600, window.innerHeight * 0.85) : -280;
+      const startDrop = -Math.max(600, window.innerHeight * 0.88);
       setCharVisible(true);
       setCharXBoth(50);
       setFacing("front");
@@ -415,135 +321,67 @@ export function TvaIntroduction({ onProceed }: TvaIntroductionProps) {
       await sleep(3000);
       if (sessionIdRef.current !== sid) return;
 
-      // 9. Puts the board away naturally before walking left
+      // 9. H0 HANDOFF: board vanishes -> mount THE TEMPORAL ORIENTATION (Chronometer Hall)
       setShowBoard(false);
       setPose("idle");
-      await sleep(240);
-      if (sessionIdRef.current !== sid) return;
-
-      // =========================================================
-      // SCENE 02 — Walk LEFT on ground -> Turn -> Point -> Panel 1
-      // =========================================================
-      const s2TargetX = desktopNow ? 13 : 20;
-      await walkAlongGround(s2TargetX, 1300, sid);
-      if (sessionIdRef.current !== sid) return;
-
-      await turnAndPoint("right", desktopNow ? -32 : 35, sid, "cheerful");
-      if (sessionIdRef.current !== sid) return;
-
-      setPanel1Visible(true);
-
-      await sleep(320);
-      if (sessionIdRef.current !== sid) return;
-      isAnimatingRef.current = false;
-      waitingForStepRef.current = 2;
-      setWaitingForStep(2);
+      setOrientationActive(true);
     };
 
     runOpening();
 
     return () => {
       sessionIdRef.current += 1;
-      if (celebrateRafRef.current !== null) {
-        cancelAnimationFrame(celebrateRafRef.current);
-      }
     };
-  }, [runTimedPose, setCharXBoth, sleep, turnAndPoint, walkAlongGround]);
+  }, [setCharXBoth, sleep]);
 
-  // =========================================================
-  // SEQUENTIAL STORY ADVANCEMENT (Scenes 03, 04, 05 & 06)
-  // =========================================================
-  const advanceStory = useCallback(async () => {
-    if (isAnimatingRef.current) return;
-    const currentWait = waitingForStepRef.current;
-    if (currentWait === null) return;
+  const runTimedPose = useCallback(
+    (targetPose: CharacterPose, durationMs: number, speed: number, sessionId: number) => {
+      return new Promise<void>((resolve) => {
+        const reducedMotion =
+          typeof window !== "undefined" &&
+          window.matchMedia &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const sid = sessionIdRef.current;
-    isAnimatingRef.current = true;
-    waitingForStepRef.current = null;
-    setWaitingForStep(null);
+        setPose(targetPose);
+        if (reducedMotion) {
+          setWalkPhase(0.4);
+          setTimeout(() => {
+            if (sessionIdRef.current === sessionId) {
+              setWalkPhase(0);
+              resolve();
+            }
+          }, Math.min(450, durationMs));
+          return;
+        }
 
-    const desktopNow = typeof window !== "undefined" ? window.innerWidth >= 1024 : true;
+        let startTs: number | null = null;
+        let lastTs: number | null = null;
+        let phase = 0;
 
-    if (currentWait === 2) {
-      const s3TargetX = desktopNow ? 46 : 50;
-      await walkAlongGround(s3TargetX, 1250, sid);
-      if (sessionIdRef.current !== sid) return;
+        const step = (ts: number) => {
+          if (sessionIdRef.current !== sessionId) return;
+          if (startTs === null) startTs = ts;
+          if (lastTs === null) lastTs = ts;
 
-      await turnAndPoint("right", desktopNow ? -58 : 65, sid, "cheerful");
-      if (sessionIdRef.current !== sid) return;
+          const dt = (ts - lastTs) / 1000;
+          lastTs = ts;
 
-      setPanel2Visible(true);
-      await sleep(320);
-      if (sessionIdRef.current !== sid) return;
+          phase += dt * speed;
+          setWalkPhase(phase);
 
-      isAnimatingRef.current = false;
-      waitingForStepRef.current = 3;
-      setWaitingForStep(3);
-      return;
-    }
+          if (ts - startTs < durationMs) {
+            requestAnimationFrame(step);
+          } else {
+            setWalkPhase(0);
+            resolve();
+          }
+        };
 
-    if (currentWait === 3) {
-      const s4TargetX = desktopNow ? 86 : 80;
-      await walkAlongGround(s4TargetX, 1300, sid);
-      if (sessionIdRef.current !== sid) return;
-
-      await turnAndPoint("left", desktopNow ? -142 : 145, sid, "cheerful");
-      if (sessionIdRef.current !== sid) return;
-
-      setPanel3Visible(true);
-      await sleep(320);
-      if (sessionIdRef.current !== sid) return;
-
-      isAnimatingRef.current = false;
-      waitingForStepRef.current = 4;
-      setWaitingForStep(4);
-      return;
-    }
-
-    if (currentWait === 4) {
-      setPose("idle");
-      setFacing("front");
-      setExpression("cheerful");
-
-      setPanel1Visible(false);
-      setPanel2Visible(false);
-      setPanel3Visible(false);
-      await sleep(220);
-      if (sessionIdRef.current !== sid) return;
-
-      setFinalStageVisible(true);
-
-      await sleep(2000);
-      if (sessionIdRef.current !== sid) return;
-
-      startCelebrationLoop(sid);
-      isAnimatingRef.current = false;
-    }
-  }, [sleep, startCelebrationLoop, turnAndPoint, walkAlongGround]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Enter") return;
-      e.preventDefault();
-      if (e.repeat) return;
-      if (isAnimatingRef.current) return;
-      if (waitingForStepRef.current === null) return;
-      advanceStory();
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [advanceStory]);
-
-  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    if (isAnimatingRef.current) return;
-    if (waitingForStepRef.current === null) return;
-    advanceStory();
-  };
-
-  const hasActiveText = panel1Visible || panel2Visible || panel3Visible || finalStageVisible;
+        requestAnimationFrame(step);
+      });
+    },
+    []
+  );
 
   const renderWhiteboard = () => (
     <div
@@ -599,387 +437,103 @@ export function TvaIntroduction({ onProceed }: TvaIntroductionProps) {
 
   return (
     <div
-      onClick={handleStageClick}
       className="relative min-h-screen w-full bg-[#000000] text-white overflow-x-hidden lg:overflow-hidden select-none"
       style={{ backgroundColor: "#000000" }}
     >
-      {/* =========================================================
-          LAYER 1: TVA OFFICE VIDEO (Reveals ONLY after Miss Minutes introduces herself)
-         ========================================================= */}
+      {/* LAYER 1: TVA OFFICE VIDEO (swaps cleanly to Chronometer Hall at 2.4 s under flare peak) */}
       <TvaOfficeEnvironment
-        revealed={officeRevealed}
-        hasActiveText={hasActiveText}
-        isFinalScene={finalStageVisible}
+        revealed={officeRevealed && !hideLegacyOffice}
+        hasActiveText={false}
+        isFinalScene={false}
       />
 
       {/* =========================================================
-          MOBILE / TABLET UPPER GROUND STAGE (Character sits above info)
+          UNIFIED FIXED GROUND STAGE (Feet aligned with floor on Desktop & Mobile)
          ========================================================= */}
-      {!isDesktop && (
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed left-6 right-6 lg:left-8 lg:right-8 bottom-[28px] h-px bg-white/[0.08] z-10 transition-opacity duration-1000 ${
+          officeRevealed ? "opacity-0" : "opacity-100"
+        }`}
+      />
+
+      {/* Responsive Speech Bubble above Miss Minutes during self-introduction */}
+      {introSpeechVisible && (
         <div
-          className={`relative z-20 w-full h-[215px] sm:h-[235px] shrink-0 transition-colors duration-1000 ${
-            officeRevealed ? "border-b border-amber-200/10 bg-black/25" : "border-b border-white/[0.08]"
-          }`}
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 -translate-x-1/2 bottom-[228px] lg:bottom-[272px] z-40 w-[90vw] max-w-md lg:max-w-lg px-5 py-3.5 lg:px-7 lg:py-4 rounded-2xl bg-[#0D1017]/95 border border-[#F27B29]/50 backdrop-blur-md text-center shadow-[0_18px_44px_rgba(0,0,0,0.85)] animate-[panelReveal_340ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
         >
-          <div
-            className={`absolute bottom-[2px] z-30 pointer-events-none transition-opacity duration-200 ${
-              charVisible ? "opacity-100" : "opacity-0"
-            }`}
-            style={{
-              left: `${charX}%`,
-              transform: `translate(-50%, ${dropOffsetPx.toFixed(1)}px)`,
-              width: "212px",
-              height: "181px",
-              filter: officeRevealed ? "brightness(0.96) contrast(1.03)" : "none",
-            }}
-          >
-            {impactRing && (
-              <div
-                aria-hidden="true"
-                onAnimationEnd={() => setImpactRing(false)}
-                className="absolute left-1/2 bottom-1 -translate-x-1/2 w-24 h-4 rounded-full border border-[#F27B29]/60 animate-[impactShock_550ms_ease-out_forwards]"
-              />
-            )}
-            <MissMinutesAdapter
-              pose={pose}
-              facing={facing}
-              expression={expression}
-              pointAngleDeg={pointAngleDeg}
-              walkPhase={walkPhase}
-              isSpeaking={isSpeaking}
-              speakPhase={speakPhase}
-              squashX={squash.x}
-              squashY={squash.y}
-              showBoard={showBoard}
-              officeRevealed={officeRevealed}
-              visible={charVisible}
-              className="w-full h-full"
-            />
-          </div>
-
-          {/* Mobile/Tablet HTML Whiteboard held directly beneath her smiling face */}
-          {showBoard && (
-            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 z-40">
-              {renderWhiteboard()}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Mobile/Tablet Speech Bubble right below upper character stage */}
-      {!isDesktop && introSpeechVisible && (
-        <div className="relative z-30 w-full flex justify-center px-5 pt-5">
-          <div
-            role="status"
-            aria-live="polite"
-            className="relative max-w-md w-full rounded-xl bg-[#0D1017]/95 border border-[#F27B29]/45 px-5 py-3.5 text-center shadow-[0_14px_34px_rgba(0,0,0,0.85)] animate-[panelReveal_320ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-          >
-            <p className="font-body text-base sm:text-lg text-white font-medium tracking-tight">
-              <span>{INTRO_DIALOGUE.slice(0, introTypedCount)}</span>
-              {introTypedCount < INTRO_DIALOGUE.length && <span className="typewriter-caret" />}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          DESKTOP FIXED GROUND STAGE (Feet aligned with the office floor)
-         ========================================================= */}
-      {isDesktop && (
-        <>
-          <div
+          <p className="font-body text-base sm:text-lg xl:text-xl text-white font-medium tracking-tight">
+            <span>{INTRO_DIALOGUE.slice(0, introTypedCount)}</span>
+            {introTypedCount < INTRO_DIALOGUE.length && <span className="typewriter-caret" />}
+          </p>
+          <span
             aria-hidden="true"
-            className={`pointer-events-none fixed left-8 right-8 bottom-[28px] h-px bg-white/[0.08] z-10 transition-opacity duration-1000 ${
-              officeRevealed ? "opacity-0" : "opacity-100"
-            }`}
+            className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 rotate-45 w-3.5 h-3.5 bg-[#0D1017] border-r border-b border-[#F27B29]/50"
           />
+        </div>
+      )}
 
-          {/* Desktop Speech Bubble above Miss Minutes during self-introduction */}
-          {introSpeechVisible && (
+      {/* Persistent Miss Minutes Rig (Floor-grounded & continuously driven on both Desktop & Mobile) */}
+      {!previewStaticHall && (
+        <div
+          className={`fixed z-30 pointer-events-none transition-[opacity,filter] duration-700 ${
+            charVisible ? "opacity-100" : "opacity-0"
+          }`}
+          style={{
+            bottom: `${mmBottomPx.toFixed(1)}px`,
+            left: `${charX.toFixed(2)}%`,
+            transform: `translate(-50%, ${dropOffsetPx.toFixed(1)}px) scale(${(
+              orientationActive ? mmScale : isDesktop ? mmScale : 0.84
+            ).toFixed(3)})`,
+            transformOrigin: "50% 94%",
+            width: "268px",
+            height: "228px",
+            willChange: "transform, left, bottom",
+            filter: officeRevealed ? "brightness(0.95) contrast(1.04) sepia(0.06)" : "none",
+          }}
+        >
+          {impactRing && (
             <div
-              role="status"
-              aria-live="polite"
-              className="fixed left-1/2 -translate-x-1/2 bottom-[272px] z-40 max-w-lg px-7 py-4 rounded-2xl bg-[#0D1017]/95 border border-[#F27B29]/50 backdrop-blur-md text-center shadow-[0_18px_44px_rgba(0,0,0,0.85)] animate-[panelReveal_340ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-            >
-              <p className="font-body text-lg xl:text-xl text-white font-medium tracking-tight">
-                <span>{INTRO_DIALOGUE.slice(0, introTypedCount)}</span>
-                {introTypedCount < INTRO_DIALOGUE.length && <span className="typewriter-caret" />}
-              </p>
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 rotate-45 w-3.5 h-3.5 bg-[#0D1017] border-r border-b border-[#F27B29]/50"
-              />
-            </div>
-          )}
-
-          {/* Desktop Miss Minutes Rig */}
-          <div
-            className={`fixed bottom-[24px] z-30 pointer-events-none transition-[opacity,filter] duration-700 ${
-              charVisible ? "opacity-100" : "opacity-0"
-            }`}
-            style={{
-              left: `${charX}%`,
-              transform: `translate(-50%, ${dropOffsetPx.toFixed(1)}px)`,
-              width: "268px",
-              height: "228px",
-              filter: officeRevealed ? "brightness(0.95) contrast(1.04) sepia(0.06)" : "none",
-            }}
-          >
-            {impactRing && (
-              <div
-                aria-hidden="true"
-                onAnimationEnd={() => setImpactRing(false)}
-                className="absolute left-1/2 bottom-2 -translate-x-1/2 w-28 h-5 rounded-full border border-[#F27B29]/60 animate-[impactShock_550ms_ease-out_forwards]"
-              />
-            )}
-            <MissMinutesAdapter
-              pose={pose}
-              facing={facing}
-              expression={expression}
-              pointAngleDeg={pointAngleDeg}
-              walkPhase={walkPhase}
-              isSpeaking={isSpeaking}
-              speakPhase={speakPhase}
-              squashX={squash.x}
-              squashY={squash.y}
-              showBoard={showBoard}
-              officeRevealed={officeRevealed}
-              visible={charVisible}
-              className="w-full h-full"
+              aria-hidden="true"
+              onAnimationEnd={() => setImpactRing(false)}
+              className="absolute left-1/2 bottom-2 -translate-x-1/2 w-28 h-5 rounded-full border border-[#F27B29]/60 animate-[impactShock_550ms_ease-out_forwards]"
             />
-          </div>
-
-          {/* Desktop HTML/CSS Whiteboard held in front of her lower body without blocking her smiling face */}
-          {showBoard && (
-            <div className="fixed left-1/2 -translate-x-1/2 bottom-[14px] z-40">
-              {renderWhiteboard()}
-            </div>
           )}
-        </>
-      )}
-
-      {/* =========================================================
-          SCENES 02, 03, 04 — PROGRESSIVE CINEMATIC STORYTELLING
-          All 3 sections stay visible simultaneously until Final Scene.
-         ========================================================= */}
-      {!finalStageVisible && (panel1Visible || panel2Visible || panel3Visible) && (
-        <div
-          className={
-            isDesktop
-              ? "fixed top-6 left-8 right-8 bottom-[258px] z-20 flex items-center justify-center"
-              : "relative z-20 w-full px-5 pt-8 pb-16"
-          }
-        >
-          <div
-            className={
-              isDesktop
-                ? "w-full max-w-[1400px] grid grid-cols-3 gap-7 xl:gap-10 items-start"
-                : "w-full max-w-2xl mx-auto flex flex-col gap-10"
-            }
-          >
-            {/* SCENE 02 — WHERE DID YOUR DAY GO? */}
-            <div className="min-h-[1px]">
-              {panel1Visible && (
-                <article className="relative border-l border-white/20 pl-5 xl:pl-6 pr-4 py-3 rounded-r-2xl bg-[#050608]/52 backdrop-blur-[2px]">
-                  <div className="mb-3.5 flex items-center gap-2.5 opacity-0 animate-[staggerLine_480ms_cubic-bezier(0.22,1,0.36,1)_forwards]">
-                    <svg viewBox="0 0 28 28" className="w-7 h-7" aria-hidden="true">
-                      <circle cx="14" cy="14" r="11" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="1.5" />
-                      <circle
-                        cx="14"
-                        cy="14"
-                        r="11"
-                        fill="none"
-                        stroke="#B7F536"
-                        strokeWidth="1.8"
-                        strokeDasharray="69"
-                        strokeLinecap="round"
-                        transform="rotate(-90 14 14)"
-                        className="animate-[clockFadeArc_4.5s_ease-in-out_infinite]"
-                      />
-                      <line x1="14" y1="14" x2="14" y2="8" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
-                      <line x1="14" y1="14" x2="18.5" y2="14" stroke="#B7F536" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
-                  </div>
-
-                  <h2 className="font-display font-bold tracking-tight leading-[1.03] mb-4">
-                    <span className="block text-2xl sm:text-3xl xl:text-[34px] text-white opacity-0 animate-[staggerLine_520ms_cubic-bezier(0.22,1,0.36,1)_forwards]">
-                      WHERE DID YOUR
-                    </span>
-                    <span
-                      style={{ animationDelay: "110ms" }}
-                      className="block text-3xl sm:text-4xl xl:text-[42px] text-[#B7F536] opacity-0 animate-[staggerLine_520ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-                    >
-                      DAY GO?
-                    </span>
-                  </h2>
-
-                  <p
-                    style={{ animationDelay: "220ms" }}
-                    className="font-body text-sm xl:text-[15.5px] text-white/90 leading-[1.75] text-pretty opacity-0 animate-[staggerLine_560ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-                  >
-                    Between work, studies, and everyday responsibilities, our 24 hours disappear faster than we realize.
-                    Our dreams get postponed, personal moments get sacrificed, and the things we love are left waiting
-                    for tomorrow. Sometimes, all we need is one more hour to make time for what truly matters.
-                  </p>
-                </article>
-              )}
-            </div>
-
-            {/* SCENE 03 — IMAGINE WHAT 60 MINUTES COULD CHANGE. */}
-            <div className="min-h-[1px]">
-              {panel2Visible && (
-                <article className="relative border-l border-white/20 pl-5 xl:pl-6 pr-4 py-3 rounded-r-2xl bg-[#050608]/52 backdrop-blur-[2px]">
-                  <div className="mb-3.5 flex items-center gap-2.5 opacity-0 animate-[staggerLine_480ms_cubic-bezier(0.22,1,0.36,1)_forwards]">
-                    <svg viewBox="0 0 28 28" className="w-7 h-7" aria-hidden="true">
-                      <circle cx="14" cy="14" r="11" fill="none" stroke="rgba(183,245,54,0.35)" strokeWidth="1.5" strokeDasharray="3 2.5" />
-                      <g className="origin-[14px_14px] animate-[minuteSweep_8s_linear_infinite]">
-                        <line x1="14" y1="14" x2="14" y2="6" stroke="#B7F536" strokeWidth="1.7" strokeLinecap="round" />
-                      </g>
-                      <circle cx="14" cy="14" r="1.6" fill="#FFFFFF" />
-                    </svg>
-                  </div>
-
-                  <h2 className="font-display font-bold tracking-tight leading-[1.03] mb-4">
-                    <span className="block text-2xl sm:text-3xl xl:text-[31px] text-white opacity-0 animate-[staggerLine_500ms_cubic-bezier(0.22,1,0.36,1)_forwards]">
-                      IMAGINE WHAT
-                    </span>
-                    <span
-                      style={{ animationDelay: "110ms" }}
-                      className="block text-3xl sm:text-4xl xl:text-[42px] text-[#B7F536] opacity-0 animate-[staggerLine_520ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-                    >
-                      60 MINUTES
-                    </span>
-                    <span
-                      style={{ animationDelay: "200ms" }}
-                      className="block text-2xl sm:text-3xl xl:text-[31px] text-white opacity-0 animate-[staggerLine_520ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-                    >
-                      COULD CHANGE.
-                    </span>
-                  </h2>
-
-                  <p
-                    style={{ animationDelay: "300ms" }}
-                    className="font-body text-sm xl:text-[15.5px] text-white/90 leading-[1.75] text-pretty opacity-0 animate-[staggerLine_560ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-                  >
-                    One extra hour can open doors to new possibilities. Learn a skill, follow your passion, spend time
-                    with loved ones, or simply relax. Just 60 minutes can turn forgotten dreams into meaningful moments
-                    and bring you closer to the life you imagine.
-                  </p>
-                </article>
-              )}
-            </div>
-
-            {/* SCENE 04 — YOUR MISSING HOUR HAS FINALLY ARRIVED. */}
-            <div className="min-h-[1px]">
-              {panel3Visible && (
-                <article
-                  className="relative border-l-2 border-[#B7F536] pl-5 xl:pl-6 pr-4 py-3 rounded-r-2xl backdrop-blur-[2px]"
-                  style={{
-                    background:
-                      "radial-gradient(ellipse at 25% 30%, rgba(183, 245, 54, 0.14) 0%, rgba(5, 6, 8, 0.62) 60%, rgba(5, 6, 8, 0.56) 100%)",
-                  }}
-                >
-                  <div className="mb-3.5 flex items-center gap-2.5 opacity-0 animate-[staggerLine_480ms_cubic-bezier(0.22,1,0.36,1)_forwards]">
-                    <svg viewBox="0 0 28 28" className="w-7 h-7 drop-shadow-[0_0_8px_rgba(183,245,54,0.45)]" aria-hidden="true">
-                      <circle cx="14" cy="14" r="11" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="1.5" />
-                      <path
-                        d="M 14 3 A 11 11 0 0 1 24.4 10.5"
-                        fill="none"
-                        stroke="#B7F536"
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                      />
-                      <circle cx="14" cy="14" r="2.2" fill="#B7F536" />
-                    </svg>
-                  </div>
-
-                  <h2 className="font-display font-bold tracking-tight leading-[1.04] mb-4">
-                    <span className="block text-2xl sm:text-3xl xl:text-[34px] text-white opacity-0 animate-[staggerLine_520ms_cubic-bezier(0.22,1,0.36,1)_forwards]">
-                      YOUR{" "}
-                      <span className="text-[#B7F536] drop-shadow-[0_0_16px_rgba(183,245,54,0.35)]">
-                        MISSING HOUR
-                      </span>
-                    </span>
-                    <span
-                      style={{ animationDelay: "130ms" }}
-                      className="block text-2xl sm:text-3xl xl:text-[34px] text-white opacity-0 animate-[staggerLine_540ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-                    >
-                      HAS FINALLY ARRIVED.
-                    </span>
-                  </h2>
-
-                  <p
-                    style={{ animationDelay: "260ms" }}
-                    className="font-body text-sm xl:text-[16px] text-white/95 leading-[1.75] text-pretty opacity-0 animate-[staggerLine_580ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-                  >
-                    Finished your 24 hours and still have more dreams to chase? Don&apos;t worry! Our organization
-                    introduces the{" "}
-                    <span className="text-[#B7F536] font-semibold drop-shadow-[0_0_10px_rgba(183,245,54,0.35)]">
-                      25th Hour
-                    </span>{" "}
-                    — an extra hour designed to help you focus on what truly matters. Because your day may end at 24,
-                    but your possibilities don&apos;t have to!
-                  </p>
-                </article>
-              )}
-            </div>
-          </div>
+          <MissMinutesAdapter
+            pose={pose}
+            facing={facing}
+            expression={expression}
+            pointAngleDeg={pointAngleDeg}
+            walkPhase={walkPhase}
+            isSpeaking={isSpeaking}
+            speakPhase={speakPhase}
+            squashX={squash.x}
+            squashY={squash.y}
+            showBoard={showBoard}
+            officeRevealed={officeRevealed}
+            visible={charVisible}
+            className="w-full h-full"
+          />
         </div>
       )}
 
-      {/* =========================================================
-          FINAL SCENE — THE BIG INVITATION (ALL PREVIOUS INFO ERASED)
-         ========================================================= */}
-      {finalStageVisible && (
-        <div
-          className={
-            isDesktop
-              ? "fixed inset-x-8 top-10 bottom-[260px] z-20 flex flex-col items-center justify-center text-center px-6"
-              : "relative z-20 flex flex-col items-center justify-center text-center px-6 pt-10 pb-16"
-          }
-        >
-          <h1 className="font-display text-4xl sm:text-5xl xl:text-6xl font-bold tracking-tight leading-[1.08] max-w-4xl mb-10">
-            <span className="block text-white opacity-0 animate-[staggerLine_550ms_cubic-bezier(0.22,1,0.36,1)_forwards]">
-              SO... ARE YOU READY
-            </span>
-            <span
-              style={{ animationDelay: "130ms" }}
-              className="block text-white opacity-0 animate-[staggerLine_550ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-            >
-              TO MEET YOUR
-            </span>
-            <span
-              style={{ animationDelay: "260ms" }}
-              className="block text-[#B7F536] drop-shadow-[0_0_24px_rgba(183,245,54,0.32)] opacity-0 animate-[staggerLine_580ms_cubic-bezier(0.22,1,0.36,1)_forwards]"
-            >
-              25TH HOUR?
-            </span>
-          </h1>
-
-          <button
-            type="button"
-            style={{ animationDelay: "400ms" }}
-            onClick={(e) => {
-              e.stopPropagation();
-              onProceed();
-            }}
-            className="opacity-0 animate-[staggerLine_600ms_cubic-bezier(0.22,1,0.36,1)_forwards] inline-flex items-center justify-center gap-3 px-8 sm:px-10 py-4 rounded-full bg-[#090C06] border border-[#B7F536] text-white font-label text-sm sm:text-base font-semibold tracking-wider uppercase cursor-pointer shadow-[0_0_26px_rgba(183,245,54,0.28)] hover:bg-[#B7F536] hover:text-[#080A04] hover:scale-[1.03] hover:shadow-[0_0_40px_rgba(183,245,54,0.6)] active:scale-[0.98] transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
-          >
-            <span>PROCEED TO THE 25TH HOUR →</span>
-          </button>
+      {/* HTML/CSS Whiteboard held in front of her lower body on the floor (Desktop & Mobile) */}
+      {showBoard && (
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-[30px] z-40 scale-[0.88] lg:scale-100 origin-bottom">
+          {renderWhiteboard()}
         </div>
       )}
 
-      {/* =========================================================
-          SUBTLE INTERACTION CUE (ONLY WHEN WAITING FOR USER)
-         ========================================================= */}
-      {waitingForStep !== null && (
-        <div className="fixed bottom-2 right-5 z-30 pointer-events-none animate-pulse">
-          <span className="font-mono text-[11px] tracking-[0.2em] uppercase text-white/40">
-            CLICK OR PRESS ENTER
-          </span>
-        </div>
-      )}
+      {/* H0 HANDOFF: THE TEMPORAL ORIENTATION (Chronometer Hall) */}
+      <LazyTemporalOrientation
+        active={orientationActive}
+        isDesktop={isDesktop}
+        onProceed={onProceed}
+        onHideLegacyOffice={setHideLegacyOffice}
+        onMissMinutesUpdate={handleOrientationMmPatch}
+      />
     </div>
   );
 }

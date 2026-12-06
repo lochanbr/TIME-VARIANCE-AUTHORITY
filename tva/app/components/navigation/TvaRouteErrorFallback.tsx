@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { markSoftReturnToHomepage } from "../../utils/appBootState";
 
 interface TvaRouteErrorFallbackProps {
   title?: string;
@@ -64,7 +65,8 @@ export function TvaRouteErrorFallback({
             </button>
           )}
           <Link
-            href={homeHref}
+            href={homeHref === "/?stage=homepage" ? "/" : homeHref}
+            onClick={() => markSoftReturnToHomepage()}
             className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#C48A3E]/55 bg-[#16120D] px-5 py-2.5 font-mono text-xs font-semibold tracking-[0.14em] text-[#F5C45E] uppercase transition-colors hover:border-[#B7F536] hover:text-[#B7F536] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
           >
             RETURN TO TVA →

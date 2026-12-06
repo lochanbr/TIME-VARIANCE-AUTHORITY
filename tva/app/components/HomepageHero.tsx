@@ -123,7 +123,7 @@ export function HomepageHero() {
     <section
       id="homepage-stage"
       aria-label="THE 25TH HOUR — The Time Dimension Hero"
-      className="relative min-h-screen lg:h-screen w-full bg-[#08090B] text-white overflow-x-hidden lg:overflow-hidden flex flex-col justify-between px-6 sm:px-10 lg:px-14 py-6"
+      className="relative min-h-screen lg:h-screen w-full bg-[#08090B] text-white overflow-x-hidden lg:overflow-hidden flex flex-col justify-between px-6 sm:px-10 lg:px-14 pt-5 pb-9 sm:pt-6 sm:pb-10"
     >
       {/* THE TIME DIMENSION — FULL-SCREEN CANVAS BACKDROP */}
       <div className="print:hidden">
@@ -162,7 +162,7 @@ export function HomepageHero() {
             onMouseEnter={() => prefetch("/time-keepers")}
             onFocus={() => prefetch("/time-keepers")}
             onClick={handleEnterTimeKeepers}
-            className="group inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg bg-[#151719]/90 border border-[#FFB347]/55 text-[#FFE5BE] font-label text-xs sm:text-sm font-semibold tracking-[0.14em] uppercase cursor-pointer backdrop-blur-md shadow-[0_0_18px_rgba(255,179,71,0.16)] hover:border-[#B7F536] hover:text-[#B7F536] hover:scale-[1.03] hover:shadow-[0_0_28px_rgba(183,245,54,0.28)] active:scale-[0.98] transition-all duration-300 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
+            className="group inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg bg-[#F27B29] border border-[#FFB36B]/85 text-[#140800] font-label text-xs sm:text-sm font-bold tracking-[0.14em] uppercase cursor-pointer shadow-[0_0_22px_rgba(242,123,41,0.38)] hover:bg-[#FF8E3C] hover:border-[#FFD1A3] hover:scale-[1.03] hover:shadow-[0_0_32px_rgba(255,142,60,0.56)] active:scale-[0.98] transition-all duration-300 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8E3C]"
           >
             <span>MEET TIME KEEPERS</span>
             <span

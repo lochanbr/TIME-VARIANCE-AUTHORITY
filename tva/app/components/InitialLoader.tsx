@@ -559,7 +559,7 @@ export function InitialLoader({ onComplete }: InitialLoaderProps) {
         </div>
       </main>
 
-      <footer className="relative z-10 w-full max-w-md mx-auto pb-gutter-xs">
+      <footer className="relative z-10 w-full max-w-md mx-auto pb-8">
         <div
           data-component-id="loading-linear"
           data-component-type="loading"

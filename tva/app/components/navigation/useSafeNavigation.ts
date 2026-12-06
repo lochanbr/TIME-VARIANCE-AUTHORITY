@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { markSoftReturnToHomepage } from "../../utils/appBootState";
 
 interface NavigateOptions {
   delayMs?: number;
@@ -43,6 +44,14 @@ export function useSafeNavigation() {
       lockedRef.current = true;
       setIsTransitioning(true);
 
+      const isHomeReturn =
+        href === "/" || href.startsWith("/?stage=homepage");
+      const targetHref = href.startsWith("/?stage=homepage") ? "/" : href;
+
+      if (isHomeReturn) {
+        markSoftReturnToHomepage();
+      }
+
       try {
         options?.beforeNavigate?.();
       } catch (err) {
@@ -58,11 +67,11 @@ export function useSafeNavigation() {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       timerRef.current = window.setTimeout(() => {
         try {
-          router.push(href);
+          router.push(targetHref);
         } catch (err) {
           console.error("[TVA Navigation] router.push failed, falling back:", err);
           if (typeof window !== "undefined") {
-            window.location.assign(href);
+            window.location.assign(targetHref);
           }
         }
       }, Math.max(0, delay));

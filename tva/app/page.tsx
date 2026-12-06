@@ -4,23 +4,28 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { HomepageHero } from "./components/HomepageHero";
 import { InitialLoader } from "./components/InitialLoader";
-import { loadPersistedTemporalSession } from "./components/TemporalSession";
 import { TvaIntroduction } from "./components/TvaIntroduction";
+import {
+  clearSoftReturnToHomepage,
+  peekSoftReturnToHomepage,
+} from "./utils/appBootState";
 
 type ExperienceStage = "loader" | "tva-intro" | "homepage" | "redirecting";
 
 function HomeContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const stageParam = searchParams.get("stage");
   const openParam = searchParams.get("open");
   const bookParam = searchParams.get("book");
 
+  // Always start at the InitialLoader on fresh open or Chrome refresh.
+  // Only enter "homepage" directly when returning via an in-app route push.
   const [stage, setStage] = useState<ExperienceStage>(() =>
-    stageParam === "homepage" ? "homepage" : "loader",
+    peekSoftReturnToHomepage() ? "homepage" : "loader",
   );
 
   useEffect(() => {
+    clearSoftReturnToHomepage();
     router.prefetch("/unwritten-timeline");
     router.prefetch("/the-index");
     router.prefetch("/time-keepers");
@@ -35,39 +40,20 @@ function HomeContent() {
       return;
     }
 
-    let introDone = false;
-    let skipFromNav = false;
-    try {
-      introDone = window.sessionStorage.getItem("tva_intro_done") === "1";
-      skipFromNav =
-        window.sessionStorage.getItem("tva_return_to_homepage") === "1";
-    } catch {
-      // Ignore storage access restrictions
+    if (stage === "loader") {
+      try {
+        window.sessionStorage.removeItem("tva_intro_done");
+        window.sessionStorage.removeItem("tva_return_to_homepage");
+      } catch {
+        // Ignore storage access restrictions
+      }
     }
 
-    // If user explicitly wants homepage (via query, previous nav, or already completed intro), render Homepage cleanly
-    if (stageParam === "homepage" || skipFromNav || introDone) {
-      Promise.resolve().then(() => setStage("homepage"));
-      return;
+    // Strip any ?stage=homepage query from URL so refreshing stays cleanly on "/"
+    if (window.location.search.includes("stage=homepage")) {
+      window.history.replaceState(null, "", "/");
     }
-
-    // Only auto-resume an active Temporal Session when launching cold into "/" (not when returning home)
-    const persisted = loadPersistedTemporalSession();
-    const hasRestorableSession = Boolean(
-      persisted &&
-        (persisted.phase === "running" ||
-          persisted.phase === "paused" ||
-          persisted.phase === "completed" ||
-          persisted.phase === "ended_early"),
-    );
-
-    if (hasRestorableSession && persisted) {
-      Promise.resolve().then(() => setStage("redirecting"));
-      router.replace(
-        `/temporal-session?book=${encodeURIComponent(persisted.bookId)}`,
-      );
-    }
-  }, [bookParam, openParam, router, stageParam]);
+  }, [bookParam, openParam, router, stage]);
 
   const handleLoaderComplete = useCallback(() => {
     setStage("tva-intro");

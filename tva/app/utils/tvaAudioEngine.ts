@@ -127,6 +127,67 @@ class TvaSoundEngine {
     this.tone(659.25, 659.25, 0.55, "sine", 0.035, 0.08);
     this.tone(880, 880, 0.65, "triangle", 0.025, 0.16);
   }
+
+  public playOrientationHourTick(hour: number): void {
+    const pitchBoost = Math.min(24, Math.max(1, hour)) * 6;
+    this.tone(520 + pitchBoost, 260, 0.042, "triangle", 0.02, 0);
+  }
+
+  public playOrientationCardEject(): void {
+    this.tone(240, 520, 0.12, "sine", 0.018, 0);
+    this.tone(135, 48, 0.09, "triangle", 0.032, 0.09);
+  }
+
+  public playOrientationCue(cueId: string): void {
+    switch (cueId) {
+      case "slitOpen":
+        this.tone(330, 440, 0.25, "sine", 0.025, 0);
+        break;
+      case "envSwap":
+        this.tone(85, 130, 0.55, "triangle", 0.038, 0);
+        this.tone(220, 330, 0.45, "sine", 0.026, 0.08);
+        break;
+      case "handSweepStart":
+        this.tone(380, 520, 0.16, "triangle", 0.028, 0);
+        break;
+      case "cardFail":
+        this.tone(165, 125, 0.14, "sawtooth", 0.02, 0);
+        this.tone(150, 110, 0.14, "sawtooth", 0.018, 0.12);
+        break;
+      case "hologramTaps":
+        this.tone(740, 920, 0.06, "sine", 0.024, 0);
+        break;
+      case "hatchOpen":
+        this.tone(125, 205, 0.38, "triangle", 0.032, 0);
+        break;
+      case "leverPull":
+        this.tone(195, 72, 0.18, "triangle", 0.055, 0);
+        this.tone(420, 420, 0.08, "square", 0.018, 0.11);
+        break;
+      case "lockImpact":
+        this.tone(98, 36, 0.34, "triangle", 0.085, 0);
+        this.tone(260, 140, 0.18, "sawtooth", 0.03, 0.02);
+        break;
+      case "cardsToLenses":
+        this.tone(440, 440, 0.28, "sine", 0.024, 0);
+        this.tone(554.37, 554.37, 0.3, "sine", 0.024, 0.08);
+        this.tone(659.25, 659.25, 0.36, "sine", 0.026, 0.16);
+        break;
+      case "flipMoment":
+        this.tone(140, 55, 0.22, "triangle", 0.075, 0);
+        this.tone(220, 220, 0.85, "sine", 0.04, 0.06);
+        this.tone(329.63, 329.63, 0.9, "sine", 0.035, 0.12);
+        this.tone(440, 440, 0.95, "triangle", 0.03, 0.18);
+        this.tone(659.25, 659.25, 1.0, "sine", 0.028, 0.24);
+        break;
+      case "ctaShow":
+        this.tone(587.33, 587.33, 0.32, "sine", 0.028, 0);
+        this.tone(880, 880, 0.45, "sine", 0.025, 0.1);
+        break;
+      default:
+        break;
+    }
+  }
 }
 
 export const tvaAudio = new TvaSoundEngine();

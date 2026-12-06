@@ -10,6 +10,7 @@ import {
   getTemporalClosureSpec,
 } from "../../../data/temporalClosures";
 import { tvaAmbientAudio } from "../../../utils/tvaAmbientAudio";
+import { ChronalClosureCeremony } from "./ChronalClosureCeremony";
 import { FinalTimelineVisualization } from "./FinalTimelineVisualization";
 import { TemporalMomentSeal } from "./TemporalMomentSeal";
 
@@ -26,7 +27,7 @@ interface TemporalClosureExperienceProps {
   recordedTimestampLabel: string;
   reducedMotion: boolean;
   skipIntro?: boolean;
-  onExploreAnother: () => void;
+  onExploreAnother?: () => void;
   onReturnHome: () => void;
 }
 
@@ -51,7 +52,6 @@ export function TemporalClosureExperience({
   recordedTimestampLabel,
   reducedMotion,
   skipIntro = false,
-  onExploreAnother,
   onReturnHome,
 }: TemporalClosureExperienceProps) {
   const closure = useMemo(() => getTemporalClosureSpec(book.id), [book.id]);
@@ -92,15 +92,15 @@ export function TemporalClosureExperience({
         cuePlayedRef.current = true;
         tvaAmbientAudio.playClosureCue(isCompleted);
       }
-    }, 1150);
+    }, 2350);
 
     const t2 = window.setTimeout(() => {
       setStage("environment");
-    }, 2750);
+    }, 3750);
 
     const t3 = window.setTimeout(() => {
       setStage("report");
-    }, 3950);
+    }, 4850);
 
     return () => {
       window.clearTimeout(t1);
@@ -126,7 +126,7 @@ export function TemporalClosureExperience({
     resize();
     window.addEventListener("resize", resize);
 
-    const count = 42;
+    const count = 56;
     const particles: ConvergingParticle[] = Array.from(
       { length: count },
       (_, i) => {
@@ -138,10 +138,10 @@ export function TemporalClosureExperience({
           x: r1 * window.innerWidth,
           y: r2 * window.innerHeight,
           angle: (i / count) * Math.PI * 2,
-          dist: 120 + r1 * 420,
-          speed: 0.65 + r2 * 1.15,
-          size: 1.2 + r1 * 2.2,
-          alpha: 0.28 + r2 * 0.45,
+          dist: 110 + r1 * 480,
+          speed: 0.75 + r2 * 1.25,
+          size: 1.2 + r1 * 2.4,
+          alpha: 0.3 + r2 * 0.48,
         };
       },
     );
@@ -158,9 +158,20 @@ export function TemporalClosureExperience({
       for (const p of particles) {
         if (!reducedMotion) {
           if (stage === "darkening") {
-            p.dist = Math.max(8, p.dist - p.speed * 4.2);
+            const prevX = p.x;
+            const prevY = p.y;
+            p.angle += 0.022 * p.speed;
+            p.dist = Math.max(14, p.dist - p.speed * 4.4);
+            if (p.dist <= 16) p.dist = 320 + p.speed * 180;
             p.x = cx + Math.cos(p.angle) * p.dist;
             p.y = cy + Math.sin(p.angle) * p.dist;
+
+            ctx.strokeStyle = `rgba(${world.particleRgb}, ${(p.alpha * 0.45).toFixed(2)})`;
+            ctx.lineWidth = Math.max(0.8, p.size * 0.75);
+            ctx.beginPath();
+            ctx.moveTo(prevX, prevY);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
           } else {
             p.y -= p.speed * 0.38;
             p.x += Math.sin(p.angle) * 0.14;
@@ -350,17 +361,19 @@ export function TemporalClosureExperience({
 
         {/* CENTER CEREMONY STAGE */}
         <main className="my-auto flex flex-col items-center gap-7 py-2 sm:gap-9">
-          {/* STAGE 1 MESSAGE (DURING DARKENING PROTOCOL) */}
+          {/* STAGE 1 CEREMONY — CHRONAL IRIS SEAL & TIMELINE EXTRACTION */}
           {stage === "darkening" && (
-            <div className="flex flex-col items-center py-16 text-center">
-              <div className="h-3 w-3 rounded-full bg-[#FFE29A] shadow-[0_0_28px_10px_rgba(246,194,94,0.45)]" />
-              <p className="mt-6 font-mono text-xs font-semibold tracking-[0.26em] text-[#E8B45C] uppercase sm:text-sm">
-                TVA // TEMPORAL CLOSURE PROTOCOL INITIATED
-              </p>
-              <p className="mt-2 font-mono text-[11px] tracking-[0.18em] text-[#B89F7A] uppercase">
-                ARCHIVE {book.archiveNumber} {"//"} CALIBRATING FINAL TIMELINE
-              </p>
-            </div>
+            <ChronalClosureCeremony
+              archiveNumber={book.archiveNumber}
+              activity={book.activity}
+              spentFormatted={spentFormatted}
+              elapsedMs={elapsedMs}
+              durationMs={durationMs}
+              isCompleted={isCompleted}
+              clockName={world.clockName}
+              glowColor={closure.glowColor}
+              reducedMotion={reducedMotion}
+            />
           )}
 
           {/* PHASE 2 — THE FINAL TIMELINE (EMERGES IN DARKNESS & PERSISTS INTO REPORT) */}
@@ -461,15 +474,6 @@ export function TemporalClosureExperience({
 
                     <div>
                       <dt className="font-mono text-[9px] tracking-[0.18em] text-[#9E8766] uppercase">
-                        MILESTONES COMPLETED
-                      </dt>
-                      <dd className="mt-0.5 font-mono text-lg font-bold text-[#E8B45C] tabular-nums">
-                        {completedStages.length} / 4
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="font-mono text-[9px] tracking-[0.18em] text-[#9E8766] uppercase">
                         STATUS
                       </dt>
                       <dd
@@ -481,6 +485,15 @@ export function TemporalClosureExperience({
                     </div>
 
                     <div>
+                      <dt className="font-mono text-[9px] tracking-[0.18em] text-[#9E8766] uppercase">
+                        DATE &amp; TIME
+                      </dt>
+                      <dd className="mt-0.5 font-mono text-xs text-[#D8C7AC] uppercase">
+                        {recordedTimestampLabel}
+                      </dd>
+                    </div>
+
+                    <div className="md:col-span-2">
                       <dt className="font-mono text-[9px] tracking-[0.18em] text-[#9E8766] uppercase">
                         MISSION
                       </dt>
@@ -495,15 +508,6 @@ export function TemporalClosureExperience({
                       </dt>
                       <dd className="mt-0.5 font-mono text-xs font-semibold text-[#E8B45C] uppercase">
                         {world.clockName}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="font-mono text-[9px] tracking-[0.18em] text-[#9E8766] uppercase">
-                        DATE &amp; TIME
-                      </dt>
-                      <dd className="mt-0.5 font-mono text-xs text-[#D8C7AC] uppercase">
-                        {recordedTimestampLabel}
                       </dd>
                     </div>
                   </dl>
@@ -521,27 +525,13 @@ export function TemporalClosureExperience({
           )}
         </main>
 
-        {/* PHASE 7 — FINAL NAVIGATION ACTIONS */}
+        {/* PHASE 7 — FINAL NAVIGATION ACTION */}
         {hasReportRevealed && (
-          <footer className="mx-auto flex w-full max-w-2xl flex-col gap-3 pb-2 sm:flex-row">
-            <button
-              type="button"
-              onClick={onExploreAnother}
-              className="group inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[5px] bg-[#B7F536] px-6 py-3.5 font-mono text-xs font-bold tracking-[0.16em] text-[#14170E] uppercase shadow-[0_0_24px_rgba(183,245,54,0.3)] transition-all duration-200 hover:bg-[#C7FA58] hover:shadow-[0_0_34px_rgba(183,245,54,0.48)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
-            >
-              <span>EXPLORE ANOTHER POSSIBILITY</span>
-              <span
-                aria-hidden="true"
-                className="inline-block transition-transform duration-200 group-hover:translate-x-1"
-              >
-                →
-              </span>
-            </button>
-
+          <footer className="mx-auto flex w-full max-w-sm justify-center pb-8">
             <button
               type="button"
               onClick={onReturnHome}
-              className="group inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[5px] border border-[#D58A38]/55 bg-[#1B130B]/90 px-6 py-3.5 font-mono text-xs font-semibold tracking-[0.16em] text-[#E8B45C] uppercase backdrop-blur-md transition-all duration-200 hover:border-[#FFE19C] hover:bg-[#291C0E] hover:text-[#FFF2D4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8B45C]"
+              className="group inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-[5px] bg-[#B7F536] px-6 py-3.5 font-mono text-xs font-bold tracking-[0.16em] text-[#14170E] uppercase shadow-[0_0_24px_rgba(183,245,54,0.3)] transition-all duration-200 hover:bg-[#C7FA58] hover:shadow-[0_0_34px_rgba(183,245,54,0.48)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F536]"
             >
               <span>RETURN TO TVA</span>
               <span

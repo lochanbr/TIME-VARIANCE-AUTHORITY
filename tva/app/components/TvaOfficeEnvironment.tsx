@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 interface TvaOfficeEnvironmentProps {
   /** Whether the office environment has started revealing (ONLY after Miss Minutes lands & gets up). */
@@ -21,7 +21,7 @@ interface DustMote {
   phase: number;
 }
 
-export function TvaOfficeEnvironment({
+export const TvaOfficeEnvironment = memo(function TvaOfficeEnvironment({
   revealed,
   hasActiveText,
   isFinalScene,
@@ -224,4 +224,4 @@ export function TvaOfficeEnvironment({
       />
     </div>
   );
-}
+});

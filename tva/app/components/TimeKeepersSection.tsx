@@ -570,7 +570,7 @@ export function TimeKeepersSection({ onClose }: TimeKeepersSectionProps) {
           </div>
 
           {/* CLOSING STATEMENT WITH ANIMATED AMBER TIMELINE POINT */}
-          <footer className="max-w-4xl w-full mx-auto text-center pt-2 pb-4 flex flex-col items-center gap-4">
+          <footer className="max-w-4xl w-full mx-auto text-center pt-2 pb-8 flex flex-col items-center gap-4">
             <div>
               <p className="font-display text-lg sm:text-2xl font-bold tracking-[0.12em] uppercase text-[#F3EBDD]">
                 TWO KEEPERS. ONE MISSION.

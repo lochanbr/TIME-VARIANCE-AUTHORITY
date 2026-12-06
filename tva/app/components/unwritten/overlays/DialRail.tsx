@@ -65,10 +65,10 @@ export function DialRail({
         })}
       </nav>
 
-      {/* Mobile Compact Bottom Branch Strip (>=44px touch targets) */}
+      {/* Mobile Compact Bottom Branch Strip (>=44px touch targets, stacked cleanly above CTA) */}
       <nav
         aria-label="Mobile Timeline Branch Strip"
-        className="pointer-events-auto fixed inset-x-0 bottom-[74px] z-30 flex items-center gap-1.5 overflow-x-auto px-3 py-1 sm:hidden"
+        className="pointer-events-auto fixed inset-x-0 bottom-[138px] z-30 flex items-center gap-1.5 overflow-x-auto px-3 py-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden sm:hidden"
       >
         {items.map((item) => {
           const active = activeId === item.id;

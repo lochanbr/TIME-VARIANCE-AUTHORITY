@@ -492,7 +492,7 @@ export function TheIndexSection({
       {/* =========================================================
           FOREGROUND HUD: TOP ARCHIVE BAR + CHAMBER HEADING + BOTTOM NAV
          ========================================================= */}
-      <div className="pointer-events-none relative z-20 flex h-full w-full flex-col justify-between px-4 py-4 sm:px-8 sm:py-6">
+      <div className="pointer-events-none relative z-20 flex h-full w-full flex-col justify-between px-4 pt-4 pb-8 sm:px-8 sm:pt-6 sm:pb-9">
         {/* TOP HEADER */}
         <header className="pointer-events-auto mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 border-b border-[#D58A38]/25 pb-3">
           <div className="flex items-center gap-2 sm:gap-4">
